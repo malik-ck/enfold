@@ -24,8 +24,7 @@
 #' @param name Character. Name for this learner instance.
 #' @param parameters An \code{enfold_hyperparameters} object from
 #'   \code{\link{specify_hyperparameters}()}, or \code{NULL} (default). When
-#'   provided, returns a bare \code{enfold_grid} ready to wrap with a
-#'   \code{grd_*()} constructor.
+#'   provided, attaches an explicit search specification to the learner.
 #' @return An \code{enfold_learner} object.
 #' @export
 lrn_mean <- make_learner_factory(
@@ -46,8 +45,7 @@ lrn_mean <- make_learner_factory(
 #'   use as an offset.
 #' @param parameters An \code{enfold_hyperparameters} object from
 #'   \code{\link{specify_hyperparameters}()}, or \code{NULL} (default). When
-#'   provided, returns a bare \code{enfold_grid} ready to wrap with a
-#'   \code{grd_*()} constructor.
+#'   provided, attaches an explicit search specification to the learner.
 #' @return An \code{enfold_learner} object.
 #' @seealso \code{\link{lrn_gam}}, \code{\link{lrn_glmnet}},
 #'   \code{\link{make_learner_factory}}
@@ -151,10 +149,11 @@ lrn_glm <- function(name, family, offset = NULL, parameters = NULL) {
 #' @param method Character or \code{NULL}. Smoothing parameter estimation
 #'   method. Ignored when \code{fast = TRUE} (which always uses
 #'   \code{"fREML"}).
+#' @param nthreads Integer. If \code{fast = TRUE}, number of threads to use for fitting. Default \code{1}.
+#' @param select If TRUE, smooth terms can be penalized out of the model. Default \code{FALSE}.
 #' @param parameters An \code{enfold_hyperparameters} object from
 #'   \code{\link{specify_hyperparameters}()}, or \code{NULL} (default). When
-#'   provided, returns a bare \code{enfold_grid} ready to wrap with a
-#'   \code{grd_*()} constructor.
+#'   provided, attaches an explicit search specification to the learner.
 #' @return An \code{enfold_learner} object.
 #' @seealso \code{\link{lrn_glm}}, \code{\link{lrn_mboost}}
 #' @examples
@@ -173,6 +172,8 @@ lrn_gam <- function(
   smoother = "tp",
   fast = TRUE,
   method = NULL,
+  nthreads = 1,
+  select = FALSE,
   parameters = NULL
 ) {
   .msg_pkg("mgcv")
@@ -273,11 +274,12 @@ lrn_gam <- function(
       if (fast) {
         model_obj <- mgcv::bam(
           use_frm,
-          nthreads = 1,
+          nthreads = nthreads,
           family = family,
           data = fd,
           discrete = TRUE,
-          method = "fREML"
+          method = "fREML",
+          select = select
         )
       } else {
         method <- ifelse(is.null(method), "REML", method)
@@ -285,7 +287,8 @@ lrn_gam <- function(
           use_frm,
           family = family,
           data = fd,
-          method = method
+          method = method,
+          select = select
         )
       }
       # Can now fit!
@@ -319,7 +322,9 @@ lrn_gam <- function(
     frm = NULL,
     smoother = "tp",
     fast = TRUE,
-    method = NULL
+    method = NULL,
+    nthreads = 1,
+    select = FALSE
   )(
     name = name,
     family = family,
@@ -327,6 +332,8 @@ lrn_gam <- function(
     k = k,
     frm = frm,
     smoother = smoother,
+    nthreads = nthreads,
+    select = select,
     parameters = parameters
   )
 }
@@ -357,8 +364,7 @@ lrn_gam <- function(
 #'   relative to the number of unique values. Default \code{0.99}.
 #' @param parameters An \code{enfold_hyperparameters} object from
 #'   \code{\link{specify_hyperparameters}()}, or \code{NULL} (default). When
-#'   provided, returns a bare \code{enfold_grid} ready to wrap with a
-#'   \code{grd_*()} constructor.
+#'   provided, attaches an explicit search specification to the learner.
 #' @return An \code{enfold_learner} object.
 #' @seealso \code{\link{lrn_gam}}, \code{\link{lrn_glm}}
 #' @examples
@@ -556,9 +562,8 @@ lrn_mboost <- function(
 #'   \code{50}.
 #' @param parameters An \code{enfold_hyperparameters} object from
 #'   \code{\link{specify_hyperparameters}()}, or \code{NULL} (default). When
-#'   provided, returns a bare \code{enfold_grid} ready to wrap with a
-#'   \code{grd_*()} constructor.
-#' @return An \code{enfold_list} object. Fitting it
+#'   provided, attaches an explicit search specification to the learner.
+#' @return An \code{enfold_learner} object. Fitting it
 #' creates 100 learners, one for each value of \eqn{\lambda} in the regularization path.
 #' @seealso \code{\link{lrn_glmnet}}, \code{\link{lrn_glm}}
 #' @examples
@@ -744,7 +749,7 @@ lrn_hal <- function(
 #'
 #' Fits an entire regularization path via \code{glmnet::glmnet} and returns
 #' predictions for each \eqn{\lambda} value as a named list. Because it
-#' returns multiple outputs it is an \code{enfold_list} learner — each
+#' returns multiple outputs it is an \code{enfold_learner} with \code{expect_list = TRUE} — each
 #' \eqn{\lambda} column is treated as an independent learner by the
 #' metalearner. Predictors are internally centered and scaled. Requires the
 #' \pkg{glmnet} package.
@@ -763,9 +768,8 @@ lrn_hal <- function(
 #'   ensures the same lambda grid is used across all cross-validation folds.
 #' @param parameters An \code{enfold_hyperparameters} object from
 #'   \code{\link{specify_hyperparameters}()}, or \code{NULL} (default). When
-#'   provided, returns a bare \code{enfold_grid} ready to wrap with a
-#'   \code{grd_*()} constructor.
-#' @return An \code{enfold_list} learner (a subclass of
+#'   provided, attaches an explicit search specification to the learner.
+#' @return An \code{enfold_learner} with \code{expect_list = TRUE}.
 #'   \code{enfold_learner}) whose \code{predict()} method returns a named
 #'   list with one entry per \eqn{\lambda}.
 #' @seealso \code{\link{lrn_bigGlm}}, \code{\link{lrn_hal}},
@@ -800,7 +804,13 @@ lrn_glmnet <- function(
   }
 
   if (inherits(lambda, "enfold_lambda_request")) {
-    lambda <- .resolve_lambda_request(lambda, family = family, alpha = alpha, frm = frm, offset = offset)
+    lambda <- .resolve_lambda_request(
+      lambda,
+      family = family,
+      alpha = alpha,
+      frm = frm,
+      offset = offset
+    )
   }
 
   make_learner_factory(
@@ -946,8 +956,7 @@ lrn_glmnet <- function(
 #'   \code{earth} (\code{0} disables internal CV). Default \code{0}.
 #' @param parameters An \code{enfold_hyperparameters} object from
 #'   \code{\link{specify_hyperparameters}()}, or \code{NULL} (default). When
-#'   provided, returns a bare \code{enfold_grid} ready to wrap with a
-#'   \code{grd_*()} constructor.
+#'   provided, attaches an explicit search specification to the learner.
 #' @return An \code{enfold_learner} object.
 #' @seealso \code{\link{lrn_gam}}, \code{\link{lrn_glm}}
 #' @examples
@@ -1096,8 +1105,7 @@ lrn_earth <- function(
 #'   custom basis expansion.
 #' @param parameters An \code{enfold_hyperparameters} object from
 #'   \code{\link{specify_hyperparameters}()}, or \code{NULL} (default). When
-#'   provided, returns a bare \code{enfold_grid} ready to wrap with a
-#'   \code{grd_*()} constructor.
+#'   provided, attaches an explicit search specification to the learner.
 #' @return An \code{enfold_learner} object.
 #' @seealso \code{\link{lrn_glm}}, \code{\link{lrn_glmnet}}
 #' @examples
@@ -1107,7 +1115,13 @@ lrn_earth <- function(
 #' head(predict(fitted, newdata = as.matrix(mtcars[, -1])))
 #' }
 #' @export
-lrn_bigGlm <- function(name, family, offset = NULL, frm = NULL, parameters = NULL) {
+lrn_bigGlm <- function(
+  name,
+  family,
+  offset = NULL,
+  frm = NULL,
+  parameters = NULL
+) {
   .msg_pkg("glmnet")
 
   if (missing(family)) {
@@ -1231,7 +1245,13 @@ lrn_bigGlm <- function(name, family, offset = NULL, frm = NULL, parameters = NUL
     family,
     offset = NULL,
     frm = NULL
-  )(name = name, family = family, offset = offset, frm = frm, parameters = parameters)
+  )(
+    name = name,
+    family = family,
+    offset = offset,
+    frm = frm,
+    parameters = parameters
+  )
 }
 
 
@@ -1256,10 +1276,9 @@ lrn_bigGlm <- function(name, family, offset = NULL, frm = NULL, parameters = NUL
 #'   \code{ranger}.
 #' @param parameters An \code{enfold_hyperparameters} object from
 #'   \code{\link{specify_hyperparameters}()}, or \code{NULL} (default). When
-#'   provided, returns a bare \code{enfold_grid} ready to wrap with a
-#'   \code{grd_*()} constructor.
+#'   provided, attaches an explicit search specification to the learner.
 #' @return An \code{enfold_learner} object.
-#' @seealso \code{\link{lrn_gam}}, \code{\link{grd_random}}
+#' @seealso \code{\link{lrn_gam}}, \code{\link{search_random}}
 #' @examples
 #' \dontrun{
 #' lrn <- lrn_ranger("rf", num.trees = 200L)
@@ -1382,9 +1401,8 @@ lrn_ranger <- function(
 #' @param min_child_weight Numeric. Minimum sum of instance weight in a leaf.
 #' @param parameters An \code{enfold_hyperparameters} object from
 #'   \code{\link{specify_hyperparameters}()}, or \code{NULL} (default). When
-#'   provided, returns a bare \code{enfold_grid} ready to wrap with a
-#'   \code{grd_*()} constructor.
-#' @return An \code{enfold_list} whose \code{predict()} method returns a named
+#'   provided, attaches an explicit search specification to the learner.
+#' @return An \code{enfold_learner} whose \code{predict()} method returns a named
 #'   list with one numeric vector per snapshot round.
 #' @seealso \code{\link{lrn_ranger}}, \code{\link{lrn_glmnet}}
 #' @examples
@@ -1413,7 +1431,7 @@ lrn_xgboost <- function(
   integer_checker(nrounds, "nrounds")
   integer_checker(n_snapshots, "n_snapshots")
 
-  is_enfold_list <- !is.null(n_snapshots) ||
+  returns_list <- !is.null(n_snapshots) ||
     (!is.null(parameters) && "n_snapshots" %in% names(parameters))
 
   # expect_list is TRUE only if n_snapshots > 1
@@ -1522,7 +1540,7 @@ lrn_xgboost <- function(
     alpha = 0,
     lambda = 2,
     min_child_weight = 5,
-    expect_list = is_enfold_list
+    expect_list = returns_list
   )(
     name = name,
     select_vars = select_vars,
@@ -1540,6 +1558,193 @@ lrn_xgboost <- function(
   )
 }
 
+# New-and-improved GAM
+
+#' Stabilized generalized additive model learner
+#'
+#' Fits a GAM with \code{mgcv::bam}, using one shared ridge penalty for all
+#' main/null-space terms plus either separate or shared smoothness penalties.
+#' All safe-matrix columns are standardized before fitting, including binary
+#' columns and dummy variables produced from factors.
+#'
+#' @param name Character. Learner name.
+#' @param family Family object or \code{"auto"}.
+#' @param subset Columns of \code{x} to fit; \code{NULL} uses all.
+#' @param offset Character or \code{NULL}. Offset column in \code{x}.
+#' @param k Maximum basis dimension for smooths.
+#' @param nthreads Threads passed to \code{mgcv::bam}.
+#' @param penalty_type \code{"separate"} or \code{"shared"}.
+#' @param parameters Internal hyperparameter specification.
+#' @return An \code{enfold_learner}.
+#' @export
+lrn_gam_ridge <- function(
+  name,
+  family,
+  subset = NULL,
+  offset = NULL,
+  k = 10,
+  nthreads = 1,
+  penalty_type = c("separate", "shared"),
+  parameters = NULL
+) {
+  .msg_pkg("mgcv")
+  if (missing(family)) {
+    stop("Argument 'family' is missing.", call. = FALSE)
+  }
+  penalty_type <- match.arg(penalty_type)
+
+  make_learner_factory(
+    fit = function(x, y) {
+      .check_pkg("mgcv")
+      use_family <- if (identical(family, "auto")) family_guesser(y) else family
+
+      if (is.null(colnames(x))) {
+        colnames(x) <- paste0("X", seq_len(ncol(x)))
+      }
+      raw_names <- colnames(x)
+
+      x_fit <- if (is.null(subset)) x else x[, subset, drop = FALSE]
+      if (!is.null(offset)) {
+        x_fit <- x_fit[, setdiff(colnames(x_fit), offset), drop = FALSE]
+      }
+      fit_names <- colnames(x_fit)
+      offset_values <- if (is.null(offset)) NULL else x[, offset]
+
+      if (is.data.frame(x_fit)) {
+        instructions <- create_instruction_list(x_fit)
+        X <- make_safe_matrix(x_fit, instructions)
+      } else {
+        instructions <- "skip"
+        X <- as.matrix(x_fit)
+      }
+
+      if (is.null(colnames(X))) {
+        colnames(X) <- paste0("X", seq_len(ncol(X)))
+      }
+      safe_names <- colnames(X)
+
+      n_unique <- apply(X, 2L, function(z) length(unique(z[!is.na(z)])))
+      smooth_idx <- which(n_unique > 2L)
+
+      center <- colMeans(X, na.rm = TRUE)
+      scale <- apply(X, 2L, stats::sd, na.rm = TRUE)
+      scale[!is.finite(scale) | scale == 0] <- 1
+      X <- sweep(sweep(X, 2L, center, "-"), 2L, scale, "/")
+
+      smooth_terms <- character(0)
+      if (length(smooth_idx)) {
+        k_use <- pmin(k, n_unique[smooth_idx])
+        if (identical(penalty_type, "shared")) {
+          k_use[] <- min(k_use)
+        }
+
+        smooth_terms <- vapply(
+          seq_along(smooth_idx),
+          function(i) {
+            ans <- paste0(
+              "s(X[,",
+              smooth_idx[i],
+              "], bs='tp', m=c(2,0), k=",
+              k_use[i]
+            )
+            if (identical(penalty_type, "shared")) {
+              ans <- paste0(ans, ", id='shared'")
+            }
+            paste0(ans, ")")
+          },
+          character(1)
+        )
+      }
+
+      rhs <- c("X", smooth_terms)
+      if (!is.null(offset)) {
+        rhs <- c(rhs, "offset(.offset)")
+      }
+      frm <- stats::as.formula(paste("y ~", paste(rhs, collapse = " + ")))
+
+      dat <- list(y = y, X = X)
+      if (!is.null(offset)) {
+        dat$.offset <- offset_values
+      }
+
+      model_obj <- mgcv::bam(
+        frm,
+        family = use_family,
+        data = dat,
+        paraPen = list(X = list(diag(ncol(X)))),
+        method = "fREML",
+        discrete = TRUE,
+        nthreads = nthreads
+      )
+
+      list(
+        model = model_obj,
+        instructions = instructions,
+        raw_names = raw_names,
+        fit_names = fit_names,
+        safe_names = safe_names,
+        center = center,
+        scale = scale,
+        offset = offset
+      )
+    },
+
+    preds = function(object, data) {
+      .check_pkg("mgcv")
+      if (is.null(colnames(data))) {
+        colnames(data) <- object$raw_names
+      }
+
+      x_fit <- data[, object$fit_names, drop = FALSE]
+      offset_values <- if (is.null(object$offset)) {
+        NULL
+      } else {
+        data[, object$offset]
+      }
+
+      X <- if (!identical(object$instructions, "skip")) {
+        make_safe_matrix(x_fit, object$instructions)
+      } else {
+        as.matrix(x_fit)
+      }
+
+      X <- X[, object$safe_names, drop = FALSE]
+      X <- sweep(
+        sweep(X, 2L, object$center, "-"),
+        2L,
+        object$scale,
+        "/"
+      )
+
+      newdata <- list(X = X)
+      if (!is.null(object$offset)) {
+        newdata$.offset <- offset_values
+      }
+
+      as.vector(stats::predict(
+        object$model,
+        newdata = newdata,
+        type = "response"
+      ))
+    },
+
+    family,
+    subset = NULL,
+    offset = NULL,
+    k = 10,
+    nthreads = 1,
+    penalty_type = c("separate", "shared")
+  )(
+    name = name,
+    family = family,
+    subset = subset,
+    offset = offset,
+    k = k,
+    nthreads = nthreads,
+    penalty_type = penalty_type,
+    parameters = parameters
+  )
+}
 
 ### HELPERS
 # Family guesser so that family can be auto

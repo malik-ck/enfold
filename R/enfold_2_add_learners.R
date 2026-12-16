@@ -6,7 +6,7 @@
 #'
 #' @param obj An object of class \code{enfold_task}.
 #' @param ... One or more learner objects of class \code{enfold_learner},
-#'   \code{enfold_pipeline}, \code{enfold_list}, or \code{enfold_grid}.
+#'   \code{enfold_pipeline}.
 #' @return The updated \code{enfold_task} with the new learners appended.
 #' @seealso \code{\link{add_metalearners}}, \code{\link{initialize_enfold}}
 #' @examples
@@ -48,6 +48,7 @@ add_learners.enfold_task <- function(obj, ...) {
   new_learners <- list(...)
   validate_new_learners(new_learners)
   obj$learners <- c(obj$learners, new_learners)
+  if (inherits(obj, "enfold_task_fitted")) class(obj) <- "enfold_task"
 
   # Now check name uniqueness across learners and metalearners
   check_unique_names(obj$learners, obj$metalearners)
@@ -63,14 +64,11 @@ add_learners.enfold_task <- function(obj, ...) {
 #' @export
 add_metalearners.enfold_task <- function(obj, ...) {
   new_learners <- list(...)
-  validate_new_learners(new_learners)
+  validate_new_metalearners(new_learners)
   obj$metalearners <- c(obj$metalearners, new_learners)
 
   # Now check name uniqueness across learners and metalearners
   check_unique_names(obj$learners, obj$metalearners)
-
-  # Check that metalearners are never grids and never contain grids
-  ### Still needs implementation
 
   # Now append dependencies
   new_pkgs <- get_lrn_packages(new_learners)
@@ -86,11 +84,11 @@ validate_new_learners <- function(new_learners) {
       new_learners,
       inherits,
       logical(1L),
-      c("enfold_learner", "enfold_pipeline", "enfold_list", "enfold_grid")
+      c("enfold_learner", "enfold_pipeline")
     ))
   ) {
     stop(
-      "All learners must be of class 'enfold_learner', 'enfold_pipeline', 'enfold_list', or 'enfold_grid'.",
+      "All learners must be enfold_learner or enfold_pipeline objects.",
       call. = FALSE
     )
   }
@@ -100,7 +98,7 @@ validate_new_learners <- function(new_learners) {
       new_learners,
       inherits,
       logical(1L),
-      c("enfold_learner_fitted", "enfold_pipeline_fitted", "enfold_list_fitted")
+      c("enfold_learner_fitted", "enfold_pipeline_fitted")
     ))
   ) {
     stop("None of the learners to add can be fitted.", call. = FALSE)
@@ -109,11 +107,20 @@ validate_new_learners <- function(new_learners) {
   invisible(NULL)
 }
 
+validate_new_metalearners <- function(new_learners) {
+  if (!all(vapply(new_learners, inherits, logical(1L), "enfold_learner")) || any(vapply(new_learners, inherits, logical(1L), "enfold_learner_fitted"))) {
+    stop("Metalearners must be unfitted enfold_learner objects, not pipelines.", call. = FALSE)
+  }
+  if (any(vapply(new_learners, function(x) !is.null(x$parameters), logical(1L)))) stop("Metalearners cannot be parameterized.", call. = FALSE)
+  if (any(vapply(new_learners, function(x) isTRUE(x$expect_list), logical(1L)))) stop("List-valued metalearners are not supported.", call. = FALSE)
+  invisible(NULL)
+}
+
 # Check that names across learners and metalearners are unique
 check_unique_names <- function(learners, metalearners) {
   names_lrn <- lapply(learners, function(x) {
     if (inherits(x, "enfold_pipeline")) {
-      enum_names <- x$path_names
+      enum_names <- active_path_names(x)
     } else {
       enum_names <- x$name
     }
@@ -122,7 +129,7 @@ check_unique_names <- function(learners, metalearners) {
 
   names_mtl <- lapply(metalearners, function(x) {
     if (inherits(x, "enfold_pipeline")) {
-      enum_names <- x$path_names
+      enum_names <- active_path_names(x)
     } else {
       enum_names <- x$name
     }
@@ -162,9 +169,9 @@ get_lrn_packages <- function(learners) {
   }
 
   # Apply walker to both fit and preds
-  pkgs <- unique(unlist(lapply(learners, function(x) {
-    c(extract_pkgs(x$fit), extract_pkgs(x$preds))
-  })))
+  nodes <- unlist(lapply(learners, function(x) if (inherits(x, "enfold_pipeline")) x$stages else list(x)), recursive = FALSE)
+  nodes <- Filter(Negate(is_passthrough), nodes)
+  pkgs <- unique(unlist(lapply(nodes, function(x) c(extract_pkgs(x$fit), extract_pkgs(x$preds)))))
 
   # Clean up and ensure enfold is always present
   pkgs <- setdiff(pkgs, "base")

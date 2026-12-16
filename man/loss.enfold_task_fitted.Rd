@@ -8,6 +8,7 @@
   object,
   loss_fun,
   newdata = NULL,
+  y = NULL,
   metalearner_name = NULL,
   ensemble_fold_id = NULL,
   type = NULL,
@@ -22,8 +23,11 @@
 \code{\link{loss_poisson}}, \code{\link{loss_gamma}}, or
 \code{\link{loss_custom}}.}
 
-\item{newdata}{Optional predictor data. Defaults to the stored training
-data.}
+\item{newdata}{Optional predictor data. When supplied, \code{y} must contain
+the corresponding outcomes.}
+
+\item{y}{Optional outcome vector or matrix. Defaults to the stored outcomes
+only when \code{newdata} is \code{NULL}.}
 
 \item{metalearner_name}{Character vector of metalearner names to evaluate.
 \code{NULL} (default) uses all metalearners.}

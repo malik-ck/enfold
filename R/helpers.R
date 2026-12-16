@@ -121,7 +121,7 @@ make_safe_matrix <- function(data, instr_list) {
   track_col_n <- 0
 
   for (i in seq_along(instr_list)) {
-    if (instr_list[[i]] == "ignore") {
+    if (identical(instr_list[[i]], "ignore")) {
       track_col_n <- track_col_n # Do not add anything here
     } else if (!is.list(instr_list[[i]])) {
       track_col_n <- track_col_n + 1 # Single column added whenever not a list
@@ -138,13 +138,13 @@ make_safe_matrix <- function(data, instr_list) {
   assigned_names <- rep(NA, track_col_n)
 
   for (i in seq_along(instr_list)) {
-    if (instr_list[[i]] == "ignore") {
+    if (identical(instr_list[[i]], "ignore")) {
       next
-    } else if (instr_list[[i]] == "identity") {
+    } else if (identical(instr_list[[i]], "identity")) {
       built_mat[, current_col] <- data[, i]
       assigned_names[[current_col]] <- colnames(data)[[i]]
       current_col <- current_col + 1
-    } else if (instr_list[[i]] == "coerce_numeric") {
+    } else if (identical(instr_list[[i]], "coerce_numeric")) {
       built_mat[, current_col] <- as.numeric(data[, i])
       assigned_names[[current_col]] <- colnames(data)[[i]]
       current_col <- current_col + 1
@@ -384,88 +384,4 @@ combine_preds <- function(chunks) {
       "' not installed. Will be needed at fit time."
     ))
   }
-}
-
-# Making risk sets
-#' Helper to expand data into person-time risk sets
-#'
-#' @param data A matrix or data frame with one row per subject.
-#' @param time_col Character. Name of the column containing the event/exit time.
-#' @param time_start_col Character or \code{NULL}. Name of the column containing
-#'   the entry time. If \code{NULL}, entry is assumed to be 0 for all subjects.
-#' @param time_grid Numeric vector or \code{NULL}. The grid of time points at
-#'   which risk sets are evaluated. If \code{NULL}, all unique event times in
-#'   the training data are used.
-#' @return A list with elements \code{expanded} (expanded data frame),
-#'   \code{orig_row} (integer vector mapping each row back to the original
-#'   subject), and \code{time_grid} (the time grid used).
-#' @keywords internal
-expand_to_risk_sets <- function(
-  data,
-  time_col,
-  time_start_col = NULL,
-  time_grid = NULL
-) {
-  n <- nrow(data)
-  is_df <- is.data.frame(data)
-
-  # Extract time boundaries safely (works for matrix and data.frame)
-  t_stop <- if (time_col %in% colnames(data)) {
-    data[, time_col]
-  } else {
-    rep(max(time_grid, na.rm = TRUE), n)
-  }
-  t_start <- if (
-    !is.null(time_start_col) && time_start_col %in% colnames(data)
-  ) {
-    data[, time_start_col]
-  } else {
-    rep(0, n)
-  }
-
-  # If training (no grid provided), define the grid as all unique event times
-  if (is.null(time_grid)) {
-    time_grid <- sort(unique(t_stop[t_stop > 0]))
-  }
-
-  # Expand rows based on the valid time window for each subject
-  expanded_list <- lapply(seq_len(n), function(i) {
-    # Find grid points the subject was actively at risk for
-    valid_times <- time_grid[time_grid > t_start[i] & time_grid <= t_stop[i]]
-
-    # Fallback to single row if no grid points match
-    if (length(valid_times) == 0) {
-      valid_times <- t_stop[i]
-    }
-
-    # Replicate the row
-    reps <- length(valid_times)
-    row_reps <- if (is_df) {
-      data[rep(i, reps), , drop = FALSE]
-    } else {
-      data[rep(i, reps), , drop = FALSE]
-    }
-
-    # Overwrite the time column to the evaluated grid point
-    row_reps[, time_col] <- valid_times
-
-    # Track metadata as a separate list (to avoid polluting a purely numeric matrix)
-    list(
-      data = row_reps,
-      ids = rep(i, reps),
-      eval_times = valid_times
-    )
-  })
-
-  # Bind back together
-  expanded_data <- do.call(rbind, lapply(expanded_list, `[[`, "data"))
-  original_ids <- unlist(lapply(expanded_list, `[[`, "ids"))
-  eval_times <- unlist(lapply(expanded_list, `[[`, "eval_times"))
-
-  list(
-    data = expanded_data,
-    time_grid = time_grid,
-    original_ids = original_ids,
-    eval_times = eval_times
-  )
 }

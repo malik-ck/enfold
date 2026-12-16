@@ -18,7 +18,10 @@
 \code{\link{fit.enfold_task}}.}
 
 \item{newdata}{Optional predictor data (matrix or data frame). When
-\code{NULL}, predictions are made on the stored training data.}
+\code{NULL}, predictions are made on the stored training data. For
+\code{type = "cv"}, supplied data must have the same number of rows as the
+training data so saved CV indices remain valid. It must contain every
+predictor used for fitting by name; extra columns are ignored.}
 
 \item{metalearner_name}{Character vector of metalearner names to predict
 from. \code{NULL} (default) uses all metalearners.}
@@ -27,7 +30,7 @@ from. \code{NULL} (default) uses all metalearners.}
 selects which outer fold's ensemble to apply to \code{newdata}.}
 
 \item{type}{Character. Either \code{"cv"} for cross-validated
-(out-of-fold) predictions on the training data, or \code{"ensemble"} for
+(out-of-fold) predictions, or \code{"ensemble"} for
 predictions from the ensemble fitted on a fold's training set.
 \code{"cv"} requires outer CV (\code{outer_cv} non-\code{NULL} when
 calling \code{\link{add_cv_folds}}).}

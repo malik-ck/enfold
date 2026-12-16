@@ -10,13 +10,16 @@
 #' @param object An \code{enfold_task_fitted} object returned by
 #'   \code{\link{fit.enfold_task}}.
 #' @param newdata Optional predictor data (matrix or data frame). When
-#'   \code{NULL}, predictions are made on the stored training data.
+#'   \code{NULL}, predictions are made on the stored training data. For
+#'   \code{type = "cv"}, supplied data must have the same number of rows as the
+#'   training data so saved CV indices remain valid. It must contain every
+#'   predictor used for fitting by name; extra columns are ignored.
 #' @param metalearner_name Character vector of metalearner names to predict
 #'   from. \code{NULL} (default) uses all metalearners.
 #' @param ensemble_fold_id Integer. For \code{type = "ensemble"} with outer CV,
 #'   selects which outer fold's ensemble to apply to \code{newdata}.
 #' @param type Character. Either \code{"cv"} for cross-validated
-#'   (out-of-fold) predictions on the training data, or \code{"ensemble"} for
+#'   (out-of-fold) predictions, or \code{"ensemble"} for
 #'   predictions from the ensemble fitted on a fold's training set.
 #'   \code{"cv"} requires outer CV (\code{outer_cv} non-\code{NULL} when
 #'   calling \code{\link{add_cv_folds}}).
@@ -53,14 +56,7 @@ predict.enfold_task_fitted <- function(
   ...
 ) {
   # ── Validate type ──────────────────────────────────────────────────────────
-  if (is.null(type)) {
-    stop(
-      "Please provide `type`: 'cv' for cross-validated predictions or ",
-      "'ensemble' for ensemble predictions.",
-      call. = FALSE
-    )
-  }
-  type <- match.arg(type, c("cv", "ensemble"))
+  type <- resolve_prediction_type(type)
 
   # ── Resolve metalearner names ──────────────────────────────────────────────
   use_names <- resolve_metalearner_names(object, metalearner_name)
@@ -77,26 +73,7 @@ predict.enfold_task_fitted <- function(
       )
     }
 
-    cols <- object$cols
-    x <- object$x_env$x
-    if (!is.null(newdata)) {
-      if (!is.null(cols)) {
-        x <- newdata[, cols, drop = FALSE]
-      } else {
-        if (!is.null(dim(newdata)) && !is.null(dim(x))) {
-          if (ncol(newdata) != ncol(x)) {
-            stop(
-              "ncol(newdata) must match the number of training predictors ",
-              sprintf("(%d).", ncol(x)),
-              call. = FALSE
-            )
-          }
-        }
-        x <- newdata
-      }
-    } else if (!is.null(cols)) {
-      x <- x[, cols, drop = FALSE]
-    }
+    prediction_data <- resolve_prediction_data(object, newdata, type)
 
     perf_folds <- object$cv$performance_sets
     n_folds <- length(perf_folds)
@@ -106,7 +83,7 @@ predict.enfold_task_fitted <- function(
         val <- validation_set(perf_folds[[i]])
         preds_list <- make_preds_list(
           object$fit_objects[[i]],
-          x[val, , drop = FALSE]
+          subset_x(prediction_data$x, val, prediction_data$cols)
         )
         preds <- apply_metalearner(object$ensembles[[i]], nm, preds_list)
         list(idx = val, preds = preds)
@@ -135,28 +112,16 @@ predict.enfold_task_fitted <- function(
   # ══════════════════════════════════════════════════════════════════════════
   # type = "ensemble"
   # ══════════════════════════════════════════════════════════════════════════
-  if (!is.null(ensemble_fold_id) && !object$is_cv_ensemble) {
-    warning("`ensemble_fold_id` is ignored for non-cross-validated objects.")
-  }
-
-  if (object$is_cv_ensemble && is.null(ensemble_fold_id)) {
-    stop(
-      "For a cross-validated object, provide `ensemble_fold_id` to select ",
-      "which fold's ensemble to use.",
-      call. = FALSE
+  fold_id <- resolve_ensemble_fold(object, ensemble_fold_id)
+  prediction_data <- resolve_prediction_data(object, newdata, type)
+  preds_list <- make_preds_list(
+    object$fit_objects[[fold_id]],
+    subset_x(
+      prediction_data$x,
+      seq_len(nrow(prediction_data$x)),
+      prediction_data$cols
     )
-  }
-
-  cols <- object$cols
-  fold_id <- if (object$is_cv_ensemble) ensemble_fold_id else 1L
-  if (is.null(newdata)) {
-    newdata <- object$x_env$x
-    if (!is.null(cols)) newdata <- newdata[, cols, drop = FALSE]
-  } else if (!is.null(cols)) {
-    newdata <- newdata[, cols, drop = FALSE]
-  }
-
-  preds_list <- make_preds_list(object$fit_objects[[fold_id]], newdata)
+  )
 
   result <- lapply(use_names, function(nm) {
     apply_metalearner(object$ensembles[[fold_id]], nm, preds_list)
@@ -199,8 +164,10 @@ risk <- function(object, ...) UseMethod("risk")
 #'   \code{\link{loss_gaussian}}, \code{\link{loss_logistic}},
 #'   \code{\link{loss_poisson}}, \code{\link{loss_gamma}}, or
 #'   \code{\link{loss_custom}}.
-#' @param newdata Optional predictor data. Defaults to the stored training
-#'   data.
+#' @param newdata Optional predictor data. When supplied, \code{y} must contain
+#'   the corresponding outcomes.
+#' @param y Optional outcome vector or matrix. Defaults to the stored outcomes
+#'   only when \code{newdata} is \code{NULL}.
 #' @param metalearner_name Character vector of metalearner names to evaluate.
 #'   \code{NULL} (default) uses all metalearners.
 #' @param ensemble_fold_id Integer. For \code{type = "ensemble"} with outer
@@ -227,13 +194,14 @@ risk.enfold_task_fitted <- function(
   object,
   loss_fun,
   newdata = NULL,
+  y = NULL,
   metalearner_name = NULL,
   ensemble_fold_id = NULL,
   type = NULL,
   ...
 ) {
   loss_fun <- validate_loss_fun(loss_fun)
-  y <- object$y_env$y
+  y <- resolve_evaluation_y(object, y, newdata)
   use_names <- resolve_metalearner_names(object, metalearner_name)
 
   get_preds <- suppressWarnings(stats::predict(
@@ -313,10 +281,8 @@ fold_risk <- function(object, loss_fun, metalearner_name = NULL, ...) {
   loss_fun <- validate_loss_fun(loss_fun)
   use_names <- resolve_metalearner_names(object, metalearner_name)
 
-  cols <- object$cols
   x <- object$x_env$x
   y <- object$y_env$y
-  if (!is.null(cols)) x <- x[, cols, drop = FALSE]
   perf_folds <- object$cv$performance_sets
   n_folds <- length(perf_folds)
 
@@ -334,7 +300,7 @@ fold_risk <- function(object, loss_fun, metalearner_name = NULL, ...) {
     val <- validation_set(perf_folds[[i]])
     preds_lst <- make_preds_list(
       object$fit_objects[[i]],
-      x[val, , drop = FALSE]
+      subset_x(x, val, object$cols)
     )
     y_fold <- subset_y(y, val)
     for (nm in use_names) {
@@ -377,8 +343,10 @@ loss <- function(object, ...) UseMethod("loss")
 #'   \code{\link{loss_gaussian}}, \code{\link{loss_logistic}},
 #'   \code{\link{loss_poisson}}, \code{\link{loss_gamma}}, or
 #'   \code{\link{loss_custom}}.
-#' @param newdata Optional predictor data. Defaults to the stored training
-#'   data.
+#' @param newdata Optional predictor data. When supplied, \code{y} must contain
+#'   the corresponding outcomes.
+#' @param y Optional outcome vector or matrix. Defaults to the stored outcomes
+#'   only when \code{newdata} is \code{NULL}.
 #' @param metalearner_name Character vector of metalearner names to evaluate.
 #'   \code{NULL} (default) uses all metalearners.
 #' @param ensemble_fold_id Integer. For \code{type = "ensemble"} with outer
@@ -409,22 +377,16 @@ loss.enfold_task_fitted <- function(
   object,
   loss_fun,
   newdata = NULL,
+  y = NULL,
   metalearner_name = NULL,
   ensemble_fold_id = NULL,
   type = NULL,
   ...
 ) {
-  if (is.null(type)) {
-    stop(
-      "Please provide `type`: 'cv' for cross-validated per-observation losses or ",
-      "'ensemble' for ensemble per-observation losses.",
-      call. = FALSE
-    )
-  }
-  type <- match.arg(type, c("cv", "ensemble"))
+  type <- resolve_prediction_type(type)
   loss_fun <- validate_loss_fun(loss_fun)
   use_names <- resolve_metalearner_names(object, metalearner_name)
-  y <- object$y_env$y
+  y <- resolve_evaluation_y(object, y, newdata)
 
   preds_all <- suppressWarnings(stats::predict(
     object = object,
@@ -470,13 +432,17 @@ loss.enfold_task_fitted <- function(
 #' are presented to metalearners during training.
 #'
 #' @param object An \code{enfold_task_fitted} object.
-#' @param newdata Optional predictor data. For \code{type = "ensemble"},
-#'   defaults to the stored training data. Ignored for \code{type = "cv"}.
+#' @param newdata Optional predictor data. When \code{NULL}, predictions use
+#'   the stored training data. For \code{type = "cv"}, supplied data must have
+#'   the same number of rows as the training data. It must contain every
+#'   predictor used for fitting by name; extra columns are ignored.
+#' @param learner_name Character vector of learner, pipeline-path, or grid-entry
+#'   names to predict from. \code{NULL} (default) uses all available entries.
 #' @param type Character. Either \code{"cv"} for cross-validated (out-of-fold)
-#'   learner predictions on the training data, or \code{"ensemble"} for
+#'   learner predictions, or \code{"ensemble"} for
 #'   predictions from the ensemble trained on a fold's training set.
-#' @param fold_id Integer. For \code{type = "ensemble"}, selects which outer
-#'   fold's fitted learners to use. Defaults to \code{1L}.
+#' @param ensemble_fold_id Integer. For \code{type = "ensemble"} with outer
+#'   CV, selects which outer fold's fitted learners to use.
 #' @param ... Ignored.
 #' @return A named list of learner predictions (one entry per
 #'   learner/path/grid entry). For \code{type = "cv"}, each entry carries
@@ -492,41 +458,36 @@ loss.enfold_task_fitted <- function(
 #'   fit()
 #'
 #' predict_learners(task, type = "cv")
-#' predict_learners(task, type = "ensemble", fold_id = 1L, newdata = x)
+#' predict_learners(task, type = "ensemble", ensemble_fold_id = 1L, newdata = x)
 #' }
 #' @export
 predict_learners <- function(
   object,
   newdata = NULL,
-  type = c("cv", "ensemble"),
-  fold_id = NULL,
+  learner_name = NULL,
+  ensemble_fold_id = NULL,
+  type = NULL,
   ...
 ) {
   if (!inherits(object, "enfold_task_fitted")) {
     stop("`object` must be an enfold_task_fitted.", call. = FALSE)
   }
-  type <- match.arg(type)
+  type <- resolve_prediction_type(type)
 
   if (type == "ensemble") {
-    if (!is.null(fold_id) && !object$is_cv_ensemble) {
-      warning("`fold_id` is ignored for non-cross-validated objects.")
-    }
-    if (object$is_cv_ensemble && is.null(fold_id)) {
-      stop(
-        "For a cross-validated object, provide `fold_id` to select ",
-        "which fold's fitted learners to use.",
-        call. = FALSE
-      )
-    }
-    fold_id <- if (object$is_cv_ensemble) fold_id else 1L
-    cols <- object$cols
-    if (is.null(newdata)) {
-      newdata <- object$x_env$x
-      if (!is.null(cols)) newdata <- newdata[, cols, drop = FALSE]
-    } else if (!is.null(cols)) {
-      newdata <- newdata[, cols, drop = FALSE]
-    }
-    return(make_preds_list(object$fit_objects[[fold_id]], newdata))
+    fold_id <- resolve_ensemble_fold(object, ensemble_fold_id)
+    prediction_data <- resolve_prediction_data(object, newdata, type)
+    return(select_learner_predictions(
+      make_preds_list(
+        object$fit_objects[[fold_id]],
+        subset_x(
+          prediction_data$x,
+          seq_len(nrow(prediction_data$x)),
+          prediction_data$cols
+        )
+      ),
+      learner_name
+    ))
   }
 
   # type == "cv"
@@ -538,7 +499,8 @@ predict_learners <- function(
     )
   }
 
-  cv_learner_preds(object)
+  prediction_data <- resolve_prediction_data(object, newdata, type)
+  select_learner_predictions(cv_learner_preds(object, prediction_data), learner_name)
 }
 
 
@@ -556,9 +518,15 @@ predict_learners <- function(
 #'   \code{\link{loss_gaussian}}, \code{\link{loss_logistic}},
 #'   \code{\link{loss_poisson}}, \code{\link{loss_gamma}}, or
 #'   \code{\link{loss_custom}}.
+#' @param newdata Optional predictor data. When supplied, \code{y} must contain
+#'   the corresponding outcomes.
+#' @param y Optional outcome vector or matrix. Defaults to the stored outcomes
+#'   only when \code{newdata} is \code{NULL}.
+#' @param learner_name Character vector of learner, pipeline-path, or grid-entry
+#'   names to evaluate. \code{NULL} (default) uses all available entries.
+#' @param ensemble_fold_id Integer. For \code{type = "ensemble"} with outer
+#'   CV, selects which outer fold's fitted learners to use.
 #' @param type Character. Either \code{"cv"} or \code{"ensemble"}.
-#' @param fold_id Integer. For \code{type = "ensemble"}, selects which outer
-#'   fold's fitted learners to use. Defaults to \code{1L}.
 #' @param ... Ignored.
 #' @return A named numeric vector of mean losses, one per
 #'   learner/path/grid entry.
@@ -578,22 +546,26 @@ predict_learners <- function(
 risk_learners <- function(
   object,
   loss_fun,
-  type = c("cv", "ensemble"),
-  fold_id = NULL,
+  newdata = NULL,
+  y = NULL,
+  learner_name = NULL,
+  ensemble_fold_id = NULL,
+  type = NULL,
   ...
 ) {
   if (!inherits(object, "enfold_task_fitted")) {
     stop("`object` must be an enfold_task_fitted.", call. = FALSE)
   }
-  type <- match.arg(type)
+  type <- resolve_prediction_type(type)
   loss_fun <- validate_loss_fun(loss_fun)
-  y <- object$y_env$y
+  y <- resolve_evaluation_y(object, y, newdata)
 
   preds <- predict_learners(
     object,
-    newdata = NULL,
-    type = type,
-    fold_id = fold_id
+    newdata = newdata,
+    learner_name = learner_name,
+    ensemble_fold_id = ensemble_fold_id,
+    type = type
   )
 
   vapply(
@@ -625,9 +597,15 @@ risk_learners <- function(
 #'   \code{\link{loss_gaussian}}, \code{\link{loss_logistic}},
 #'   \code{\link{loss_poisson}}, \code{\link{loss_gamma}}, or
 #'   \code{\link{loss_custom}}.
+#' @param newdata Optional predictor data. When supplied, \code{y} must contain
+#'   the corresponding outcomes.
+#' @param y Optional outcome vector or matrix. Defaults to the stored outcomes
+#'   only when \code{newdata} is \code{NULL}.
+#' @param learner_name Character vector of learner, pipeline-path, or grid-entry
+#'   names to evaluate. \code{NULL} (default) uses all available entries.
+#' @param ensemble_fold_id Integer. For \code{type = "ensemble"} with outer
+#'   CV, selects which outer fold's fitted learners to use.
 #' @param type Character. Either \code{"cv"} or \code{"ensemble"}.
-#' @param fold_id Integer. For \code{type = "ensemble"}, selects which outer
-#'   fold's fitted learners to use. Defaults to \code{1L}.
 #' @param ... Ignored.
 #' @return A \code{data.frame} with one row per observation and one column per
 #'   learner/path/grid entry, plus a leading \code{.index} column giving the
@@ -649,22 +627,26 @@ risk_learners <- function(
 loss_learners <- function(
   object,
   loss_fun,
-  type = c("cv", "ensemble"),
-  fold_id = NULL,
+  newdata = NULL,
+  y = NULL,
+  learner_name = NULL,
+  ensemble_fold_id = NULL,
+  type = NULL,
   ...
 ) {
   if (!inherits(object, "enfold_task_fitted")) {
     stop("`object` must be an enfold_task_fitted.", call. = FALSE)
   }
-  type <- match.arg(type)
+  type <- resolve_prediction_type(type)
   loss_fun <- validate_loss_fun(loss_fun)
-  y <- object$y_env$y
+  y <- resolve_evaluation_y(object, y, newdata)
 
   preds <- predict_learners(
     object,
-    newdata = NULL,
-    type = type,
-    fold_id = fold_id
+    newdata = newdata,
+    learner_name = learner_name,
+    ensemble_fold_id = ensemble_fold_id,
+    type = type
   )
 
   first <- preds[[1L]]
@@ -762,6 +744,111 @@ resolve_metalearner_names <- function(object, metalearner_name) {
   all_names
 }
 
+resolve_prediction_data <- function(object, newdata, type) {
+  x <- object$x_env$x
+  if (is.null(newdata)) {
+    return(list(x = x, cols = object$cols))
+  }
+  training_cols <- if (is.null(object$cols)) colnames(x) else object$cols
+  if (is.null(training_cols) || !is.character(training_cols)) {
+    n_predictors <- if (is.null(object$cols)) ncol(x) else length(object$cols)
+    if (ncol(newdata) != n_predictors) {
+      stop("Unnamed training data requires matching predictor widths.", call. = FALSE)
+    }
+  } else {
+    missing_cols <- setdiff(training_cols, colnames(newdata))
+    if (length(missing_cols) > 0L) {
+      stop(
+        "`newdata` is missing fitted column(s): ",
+        paste(missing_cols, collapse = ", "),
+        call. = FALSE
+      )
+    }
+    newdata <- newdata[, training_cols, drop = FALSE]
+  }
+  if (type == "cv" && nrow(newdata) != nrow(x)) {
+    stop(
+      "nrow(newdata) must match the number of training observations ",
+      sprintf("(%d) for `type = 'cv'`.", nrow(x)),
+      call. = FALSE
+    )
+  }
+  list(x = newdata, cols = if (is.character(training_cols)) NULL else object$cols)
+}
+
+resolve_prediction_type <- function(type) {
+  if (is.null(type)) {
+    stop(
+      "Please provide `type`: 'cv' for cross-validated predictions or ",
+      "'ensemble' for ensemble predictions.",
+      call. = FALSE
+    )
+  }
+  match.arg(type, c("cv", "ensemble"))
+}
+
+resolve_ensemble_fold <- function(object, ensemble_fold_id) {
+  if (!object$is_cv_ensemble) {
+    if (!is.null(ensemble_fold_id)) {
+      warning("`ensemble_fold_id` is ignored for non-cross-validated objects.")
+    }
+    return(1L)
+  }
+  n_folds <- length(object$fit_objects)
+  if (
+    is.null(ensemble_fold_id) ||
+      length(ensemble_fold_id) != 1L ||
+      !is.numeric(ensemble_fold_id) ||
+      is.na(ensemble_fold_id) ||
+      ensemble_fold_id != as.integer(ensemble_fold_id) ||
+      ensemble_fold_id < 1L ||
+      ensemble_fold_id > n_folds
+  ) {
+    stop(
+      sprintf(
+        "`ensemble_fold_id` must be an integer between 1 and %d.",
+        n_folds
+      ),
+      call. = FALSE
+    )
+  }
+  as.integer(ensemble_fold_id)
+}
+
+select_learner_predictions <- function(preds, learner_name) {
+  if (is.null(learner_name)) {
+    return(preds)
+  }
+  bad <- setdiff(learner_name, names(preds))
+  if (length(bad) > 0L) {
+    stop(
+      "Learner name(s) not found: ",
+      paste(bad, collapse = ", "),
+      "\nAvailable: ",
+      paste(names(preds), collapse = ", "),
+      call. = FALSE
+    )
+  }
+  preds[learner_name]
+}
+
+resolve_evaluation_y <- function(object, y, newdata) {
+  if (is.null(y)) {
+    if (!is.null(newdata)) {
+      stop(
+        "Provide `y` when evaluating predictions from `newdata`.",
+        call. = FALSE
+      )
+    }
+    return(object$y_env$y)
+  }
+  n_x <- if (is.null(newdata)) nrow(object$x_env$x) else nrow(newdata)
+  if (NROW(y) != n_x) {
+    stop("`y` must have one outcome per row of prediction data.", call. = FALSE)
+  }
+  y
+}
+
 # Build a named preds_list from a single fold's list of fitted learners
 make_preds_list <- function(fit_objects_fold, newdata) {
   preds_list <- list()
@@ -782,46 +869,35 @@ make_preds_list <- function(fit_objects_fold, newdata) {
       next
     }
 
-    # Splice pipeline/grid outputs as independent entries
-    if (
-      is.list(raw) &&
-        !is.data.frame(raw) &&
-        inherits(fitted_lrn, c("enfold_pipeline_fitted", "enfold_grid_fitted"))
-    ) {
-      for (nm in names(raw)) {
-        if (inherits(raw[[nm]], "enfold_pipeline_path_error")) {
+    contributions <- canonical_contributions(fitted_lrn, raw)
+    if (is.list(contributions) && !is.data.frame(contributions)) {
+      for (nm in names(contributions)) {
+        if (inherits(contributions[[nm]], "enfold_pipeline_path_error")) {
           warning(sprintf(
             "Pipeline path '%s' errored during prediction and is skipped.",
             nm
           ))
           next
         }
-        preds_list[[nm]] <- raw[[nm]]
+        if (nm %in% names(preds_list)) stop("Duplicate prediction contribution name: ", nm, call. = FALSE)
+        preds_list[[nm]] <- contributions[[nm]]
       }
-    } else if (
-      is.list(raw) &&
-        !is.data.frame(raw) &&
-        inherits(fitted_lrn, "enfold_list_fitted")
-    ) {
-      prefix <- paste0(fitted_lrn$name, "/")
-      for (nm in names(raw)) {
-        preds_list[[paste0(prefix, nm)]] <- raw[[nm]]
-      }
-    } else {
-      preds_list[[get_lrn_display_name(fitted_lrn)]] <- raw
     }
   }
   if (length(preds_list) == 0L) {
     stop("All learners failed during prediction.")
   }
+  expected <- attr(fit_objects_fold, "contribution_names")
+  if (!is.null(expected)) {
+    missing <- setdiff(expected, names(preds_list))
+    if (length(missing)) stop("Final fitted learners did not reproduce the inner-CV contribution library: ", paste(missing, collapse = ", "), call. = FALSE)
+    preds_list <- preds_list[expected]
+  }
   preds_list
 }
 
 # Compute out-of-fold learner predictions over outer performance folds
-cv_learner_preds <- function(object) {
-  cols <- object$cols
-  x <- object$x_env$x
-  if (!is.null(cols)) x <- x[, cols, drop = FALSE]
+cv_learner_preds <- function(object, prediction_data) {
   perf_folds <- object$cv$performance_sets
   n_folds <- length(perf_folds)
 
@@ -831,7 +907,10 @@ cv_learner_preds <- function(object) {
 
   for (i in seq_len(n_folds)) {
     val <- validation_set(perf_folds[[i]])
-    chunk <- make_preds_list(object$fit_objects[[i]], x[val, , drop = FALSE])
+    chunk <- make_preds_list(
+      object$fit_objects[[i]],
+      subset_x(prediction_data$x, val, prediction_data$cols)
+    )
     for (nm in names(chunk)) {
       if (is.null(chunks_by_learner[[nm]])) {
         chunks_by_learner[[nm]] <- list()

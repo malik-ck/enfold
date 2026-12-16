@@ -32,8 +32,7 @@
 #'   even if fewer than \code{min_vars} pass the cutoff. Default \code{2}.
 #' @param parameters An \code{enfold_hyperparameters} object from
 #'   \code{\link{specify_hyperparameters}()}, or \code{NULL} (default). When
-#'   provided, returns a bare \code{enfold_grid} ready to wrap with a
-#'   \code{grd_*()} constructor.
+#'   provided, attaches an explicit search specification to the learner.
 #' @return An \code{enfold_learner} whose \code{predict()} method returns a
 #'   column-subset of the input data.
 #' @seealso \code{\link{scr_lasso}}, \code{\link{scr_ranger}},
@@ -100,8 +99,7 @@ scr_correlation <- function(name, cutoff = 0.1, abs = TRUE, min_vars = 2L, param
 #'   \code{lambda} or \code{n_vars} must be supplied.
 #' @param parameters An \code{enfold_hyperparameters} object from
 #'   \code{\link{specify_hyperparameters}()}, or \code{NULL} (default). When
-#'   provided, returns a bare \code{enfold_grid} ready to wrap with a
-#'   \code{grd_*()} constructor.
+#'   provided, attaches an explicit search specification to the learner.
 #' @return An \code{enfold_learner} whose \code{predict()} method returns a
 #'   numeric matrix containing only the selected columns.
 #' @seealso \code{\link{scr_correlation}}, \code{\link{scr_ranger}},
@@ -208,8 +206,7 @@ scr_lasso <- function(name, alpha = 1, lambda = NULL, n_vars = NULL, parameters 
 #'   reliable for correlated predictors).
 #' @param parameters An \code{enfold_hyperparameters} object from
 #'   \code{\link{specify_hyperparameters}()}, or \code{NULL} (default). When
-#'   provided, returns a bare \code{enfold_grid} ready to wrap with a
-#'   \code{grd_*()} constructor.
+#'   provided, attaches an explicit search specification to the learner.
 #' @return An \code{enfold_learner} whose \code{predict()} method returns a
 #'   numeric matrix containing only the selected columns.
 #' @seealso \code{\link{scr_correlation}}, \code{\link{scr_lasso}},
@@ -293,8 +290,7 @@ scr_ranger <- function(name, n_vars, importance = "impurity", parameters = NULL)
 #'   deviation, which is advisable when predictors are on very different scales.
 #' @param parameters An \code{enfold_hyperparameters} object from
 #'   \code{\link{specify_hyperparameters}()}, or \code{NULL} (default). When
-#'   provided, returns a bare \code{enfold_grid} ready to wrap with a
-#'   \code{grd_*()} constructor.
+#'   provided, attaches an explicit search specification to the learner.
 #' @return An \code{enfold_learner} whose \code{predict()} method returns an
 #'   \eqn{n \times k} numeric matrix of projected scores.
 #' @seealso \code{\link{scr_correlation}}, \code{\link{bex_splines}},

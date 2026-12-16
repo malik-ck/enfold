@@ -9,19 +9,15 @@ add_cv_folds(task, inner_cv = 5L, outer_cv = 5L, cv = NULL, ...)
 \arguments{
 \item{task}{An object of class \code{enfold_task}.}
 
-\item{inner_cv}{Integer \eqn{\geq 2}, a function \code{function(n, ...)}
-returning fold index sets, or \code{NA}/\code{NULL} for no inner CV.
-Inner folds are used to build ensemble metalearners.}
+\item{inner_cv}{Integer \eqn{\geq 2}, a CV function created via \code{\link{make_cv_function}},
+or \code{NA}/\code{NULL} for no inner folds. Inner folds are used to build the ensemble metalearner.}
 
-\item{outer_cv}{Integer \eqn{\geq 2}, a function, or \code{NA}/\code{NULL}
-for no outer CV. Outer folds cross-validate the fitted ensemble.}
+\item{outer_cv}{Integer \eqn{\geq 2}, a CV function created via \code{\link{make_cv_function}},
+or \code{NA}/\code{NULL} for no outer folds. Outer folds are used to cross-validate the fitted ensemble.}
 
 \item{cv}{An optional pre-built \code{enfold_cv} object (e.g. from
 \code{\link{create_cv_folds}}). When supplied, \code{inner_cv} and
 \code{outer_cv} are ignored.}
-
-\item{...}{Additional named arguments forwarded to custom fold functions
-that declare them (e.g. \code{cluster}, \code{strata}).}
 }
 \value{
 The updated \code{enfold_task} with the \code{cv} slot populated.

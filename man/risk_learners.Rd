@@ -7,8 +7,11 @@
 risk_learners(
   object,
   loss_fun,
-  type = c("cv", "ensemble"),
-  fold_id = NULL,
+  newdata = NULL,
+  y = NULL,
+  learner_name = NULL,
+  ensemble_fold_id = NULL,
+  type = NULL,
   ...
 )
 }
@@ -20,10 +23,19 @@ risk_learners(
 \code{\link{loss_poisson}}, \code{\link{loss_gamma}}, or
 \code{\link{loss_custom}}.}
 
-\item{type}{Character. Either \code{"cv"} or \code{"ensemble"}.}
+\item{newdata}{Optional predictor data. When supplied, \code{y} must contain
+the corresponding outcomes.}
 
-\item{fold_id}{Integer. For \code{type = "ensemble"}, selects which outer
-fold's fitted learners to use. Defaults to \code{1L}.}
+\item{y}{Optional outcome vector or matrix. Defaults to the stored outcomes
+only when \code{newdata} is \code{NULL}.}
+
+\item{learner_name}{Character vector of learner, pipeline-path, or grid-entry
+names to evaluate. \code{NULL} (default) uses all available entries.}
+
+\item{ensemble_fold_id}{Integer. For \code{type = "ensemble"} with outer
+CV, selects which outer fold's fitted learners to use.}
+
+\item{type}{Character. Either \code{"cv"} or \code{"ensemble"}.}
 
 \item{...}{Ignored.}
 }

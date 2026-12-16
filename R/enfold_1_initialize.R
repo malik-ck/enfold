@@ -114,6 +114,7 @@ initialize_enfold <- function(x, y, cols = NULL) {
       cols = cols,
       # Also the ones initialized as NULL
       learners = NULL,
+      searches = list(),
       metalearners = NULL,
       future_pkgs = detect_x_pkgs(x),
       cv = NULL,

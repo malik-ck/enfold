@@ -7,23 +7,29 @@
 predict_learners(
   object,
   newdata = NULL,
-  type = c("cv", "ensemble"),
-  fold_id = NULL,
+  learner_name = NULL,
+  ensemble_fold_id = NULL,
+  type = NULL,
   ...
 )
 }
 \arguments{
 \item{object}{An \code{enfold_task_fitted} object.}
 
-\item{newdata}{Optional predictor data. For \code{type = "ensemble"},
-defaults to the stored training data. Ignored for \code{type = "cv"}.}
+\item{newdata}{Optional predictor data. When \code{NULL}, predictions use
+the stored training data. For \code{type = "cv"}, supplied data must have
+the same number of rows as the training data. It must contain every
+predictor used for fitting by name; extra columns are ignored.}
+
+\item{learner_name}{Character vector of learner, pipeline-path, or grid-entry
+names to predict from. \code{NULL} (default) uses all available entries.}
+
+\item{ensemble_fold_id}{Integer. For \code{type = "ensemble"} with outer
+CV, selects which outer fold's fitted learners to use.}
 
 \item{type}{Character. Either \code{"cv"} for cross-validated (out-of-fold)
-learner predictions on the training data, or \code{"ensemble"} for
+learner predictions, or \code{"ensemble"} for
 predictions from the ensemble trained on a fold's training set.}
-
-\item{fold_id}{Integer. For \code{type = "ensemble"}, selects which outer
-fold's fitted learners to use. Defaults to \code{1L}.}
 
 \item{...}{Ignored.}
 }
@@ -48,7 +54,7 @@ task <- initialize_enfold(x, y) |>
   fit()
 
 predict_learners(task, type = "cv")
-predict_learners(task, type = "ensemble", fold_id = 1L, newdata = x)
+predict_learners(task, type = "ensemble", ensemble_fold_id = 1L, newdata = x)
 }
 }
 \seealso{

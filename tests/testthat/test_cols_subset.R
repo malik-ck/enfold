@@ -99,10 +99,17 @@ test_that("fit and predict work with character cols", {
   preds <- predict(fitted, type = "ensemble")
   expect_length(preds, n)
 
-  # newdata must match the subset width
-  newdata_ok <- x[, c("a", "c"), drop = FALSE]
+  # Only fitted columns are required; extras and their order are irrelevant.
+  newdata_ok <- x[, c("c", "a"), drop = FALSE]
+  newdata_ok$extra <- seq_len(nrow(newdata_ok))
   preds_new <- predict(fitted, newdata = newdata_ok, type = "ensemble")
   expect_length(preds_new, nrow(newdata_ok))
+  expect_equal(preds_new, predict(fitted, newdata = x, type = "ensemble"))
+  learner_preds <- predict_learners(fitted, newdata = newdata_ok, type = "ensemble")
+  expect_equal(
+    learner_preds$GLM,
+    predict_learners(fitted, newdata = x, type = "ensemble")$GLM
+  )
 })
 
 ## ============================================================================
@@ -183,17 +190,17 @@ test_that("fitted task without cols does not print Predictors line", {
 ## 8.  newdata dimension mismatch with cols
 ## ============================================================================
 
-test_that("predict(type='cv') errors on wrong ncol when cols is set", {
+test_that("predict() requires every fitted column in newdata", {
   task <- initialize_enfold(x, y, cols = c("a", "b")) |>
     add_learners(my_mean) |>
     add_metalearners(mtl_selector("Sel")) |>
     add_cv_folds(inner_cv = 3L, outer_cv = 3L)
   fitted <- fit(task)
 
-  # newdata with wrong number of columns
+  # An omitted fitted column is an error.
   expect_error(
-    predict(fitted, newdata = x, type = "cv"),
-    "ncol"
+    predict(fitted, newdata = x[, c("a", "c"), drop = FALSE], type = "cv"),
+    "missing"
   )
 })
 

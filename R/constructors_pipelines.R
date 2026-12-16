@@ -99,7 +99,7 @@ build_paths_df <- function(stages, paths) {
 #' \code{x} for the next stage. Type compatibility between adjacent nodes is
 #' the user's responsibility.
 #' @return An object of class \code{enfold_pipeline}.
-#' @seealso \code{\link{remove_paths}}, \code{\link{grd_random}}
+#' @seealso \code{\link{remove_paths}}, \code{\link{search_random}}
 #' @examples
 #' \dontrun{
 #' # Screen then fit a GLM and random forest in parallel
@@ -121,79 +121,28 @@ build_paths_df <- function(stages, paths) {
 #' @export
 make_pipeline <- function(...) {
   raw <- list(...)
-
-  if (length(raw) < 2L) {
-    stop(
-      "`make_pipeline` requires at least two arguments (a source learner and at least one successor)."
-    )
-  }
-
-  if (is.list(raw[[1L]]) && !inherits(raw[[1L]], c("enfold_learner", "enfold_grid"))) {
-    stop(
-      "The first argument to `make_pipeline` must be a single node, not a list of nodes.",
-      call. = FALSE
-    )
-  }
-
-  # Resolve each argument into a flat list of nodes (enfold_learner, enfold_grid, or enfold_passthrough)
+  if (length(raw) < 2L || is.list(raw[[1L]]) && !inherits(raw[[1L]], "enfold_learner")) stop("The first pipeline stage must be one learner and a successor is required.", call. = FALSE)
   stages <- lapply(seq_along(raw), function(i) {
     x <- raw[[i]]
-
     if (inherits(x, "enfold_learner")) {
       list(x)
-    } else if (inherits(x, "enfold_grid")) {
-      if (!is.null(x$search_engine)) {
-        stop(
-          sprintf(
-            "Argument %d to `make_pipeline` is an enfold_grid with a search engine. ",
-            i
-          ),
-          "Only bare grids (created via lrn_*(name, parameters = ...)) are allowed in pipelines. ",
-          "Apply grd_*() to the full pipeline instead.",
-          call. = FALSE
-        )
-      }
-      list(x)
     } else if (length(x) == 1L && is.na(x)) {
-      if (i == 1L) {
-        stop("The first argument to `make_pipeline` cannot be NA.")
-      }
+      if (i == 1L) stop("The first argument to `make_pipeline` cannot be NA.")
       list(make_passthrough())
     } else if (is.list(x)) {
       lapply(seq_along(x), function(k) {
         item <- x[[k]]
         if (length(item) == 1L && is.na(item)) {
-          if (i == 1L) {
-            stop("The first argument to `make_pipeline` cannot contain NA.")
-          }
+          if (i == 1L) stop("The first argument to `make_pipeline` cannot contain NA.")
           make_passthrough()
-        } else if (inherits(item, "enfold_grid")) {
-          if (!is.null(item$search_engine)) {
-            stop(
-              sprintf(
-                "Argument %d to `make_pipeline`, element %d is an enfold_grid with a search engine. ",
-                i, k
-              ),
-              "Only bare grids (created via lrn_*(name, parameters = ...)) are allowed in pipelines.",
-              call. = FALSE
-            )
-          }
-          item
         } else if (inherits(item, "enfold_learner")) {
           item
         } else {
-          stop(sprintf(
-            "Argument %d to `make_pipeline`, element %d: must be an enfold_learner, enfold_grid, or NA.",
-            i,
-            k
-          ))
+          stop(sprintf("Argument %d, element %d must be an enfold_learner or NA.", i, k), call. = FALSE)
         }
       })
     } else {
-      stop(sprintf(
-        "Argument %d to `make_pipeline` must be an enfold_learner, enfold_grid, NA, or a list of these.",
-        i
-      ))
+      stop(sprintf("Argument %d to `make_pipeline` must be an enfold_learner, NA, or a list of these.", i), call. = FALSE)
     }
   })
 
@@ -226,34 +175,8 @@ make_pipeline <- function(...) {
 fit.enfold_pipeline <- function(object, x, y, ...) {
   stages <- object$stages
   n_stages <- length(stages)
-
-  # Expand any bare enfold_grid nodes into their concrete learners.
-  # Multiple bare grids across stages are expanded independently (Cartesian product).
-  has_bare_grid <- any(vapply(stages, function(stage) {
-    any(vapply(stage, function(node) inherits(node, "enfold_grid"), logical(1L)))
-  }, logical(1L)))
-
-  if (has_bare_grid) {
-    stages <- lapply(stages, function(stage) {
-      expanded <- list()
-      for (node in stage) {
-        if (inherits(node, "enfold_grid")) {
-          combo_df <- draw(node$hyperparams, n = NULL)
-          new_nodes <- lapply(seq_len(nrow(combo_df)), function(i) {
-            apply_combo(node, combo_row(combo_df, i))
-          })
-          expanded <- c(expanded, new_nodes)
-        } else {
-          expanded <- c(expanded, list(node))
-        }
-      }
-      expanded
-    })
-    new_paths <- enumerate_paths(stages)
-    active_names <- vapply(new_paths, function(p) path_name(stages, p), character(1L))
-  } else {
-    active_names <- active_path_names(object)
-  }
+  if (!is.null(collect_search_space(object))) stop("This parameterized pipeline must be resolved by add_search() before fitting.", call. = FALSE)
+  active_names <- active_path_names(object)
 
   path_states <- list(list(
     name_parts = character(0L),
@@ -274,11 +197,10 @@ fit.enfold_pipeline <- function(object, x, y, ...) {
               name_parts = c(state$name_parts, "."),
               x = state$x,
               y = state$y,
-              fitted = c(state$fitted, list(node))
+              fitted = c(state$fitted, list(list(object = NULL, output = NULL)))
             ))
           )
-        } else if (inherits(node, "enfold_list") && s < n_stages) {
-          # Non-terminal enfold_list: expand into one sub-path per list entry.
+        } else if (isTRUE(node$expect_list) && s < n_stages) {
           f <- tryCatch(
             fit(node, state$x, state$y),
             error = function(e) {
@@ -312,10 +234,7 @@ fit.enfold_pipeline <- function(object, x, y, ...) {
                 fitted = c(
                   state$fitted,
                   list(
-                    structure(
-                      list(fitted_list = f, entry_nm = nm),
-                      class = "enfold_list_entry_fitted"
-                    )
+                    list(object = f, output = nm)
                   )
                 )
               ))
@@ -352,7 +271,7 @@ fit.enfold_pipeline <- function(object, x, y, ...) {
                 name_parts = c(state$name_parts, node$name),
                 x = xy$x,
                 y = xy$y,
-                fitted = c(state$fitted, list(f))
+                fitted = c(state$fitted, list(list(object = f, output = NULL)))
               ))
             )
           } else {
@@ -362,7 +281,7 @@ fit.enfold_pipeline <- function(object, x, y, ...) {
                 name_parts = c(state$name_parts, node$name),
                 x = state$x,
                 y = state$y,
-                fitted = c(state$fitted, list(f))
+                fitted = c(state$fitted, list(list(object = f, output = NULL)))
               ))
             )
           }
@@ -410,12 +329,11 @@ predict.enfold_pipeline_fitted <- function(object, newdata, ...) {
     path_nm <- object$path_names[[p]]
     path_out <- tryCatch({
       current_x <- newdata
-      for (node in object$fitted_by_path[[p]]) {
-        if (!is_passthrough(node)) {
-          raw <- stats::predict(node, newdata = current_x)
-          current_x <- if (inherits(node, "enfold_list_fitted")) {
-            raw
-          } else if (is.list(raw) && !is.null(raw$x)) {
+      for (step in object$fitted_by_path[[p]]) {
+        if (!is.null(step$object)) {
+          raw <- stats::predict(step$object, newdata = current_x)
+          raw <- if (is.null(step$output)) raw else raw[[step$output]]
+          current_x <- if (is.list(raw) && !is.null(raw$x)) {
             raw$x
           } else {
             raw
@@ -431,8 +349,8 @@ predict.enfold_pipeline_fitted <- function(object, newdata, ...) {
       NULL
     })
     if (is.null(path_out)) next
-    last_node <- utils::tail(object$fitted_by_path[[p]], 1L)[[1L]]
-    if (inherits(last_node, "enfold_list_fitted")) {
+    last_step <- utils::tail(object$fitted_by_path[[p]], 1L)[[1L]]
+    if (isTRUE(last_step$object$expect_list) && is.null(last_step$output)) {
       for (nm in names(path_out)) {
         results[[paste0(path_nm, "/", nm)]] <- path_out[[nm]]
       }
@@ -585,14 +503,6 @@ remove_paths <- function(object, ...) {
 
 # ── Internal helpers ───────────────────────────────────────────────────────
 
-# Thin wrapper stored in fitted_by_path when a non-terminal enfold_list is
-# expanded into sub-paths. At predict time it calls the underlying
-# enfold_list_fitted and selects the one entry this sub-path owns.
-#' @export
-predict.enfold_list_entry_fitted <- function(object, newdata, ...) {
-  stats::predict(object$fitted_list, newdata = newdata)[[object$entry_nm]]
-}
-
 # Normalise a stage predict() output into list(x, y).
 # If the stage returns list(x, y), use it; otherwise wrap plain x.
 extract_xy <- function(raw, current_y) {
@@ -639,7 +549,7 @@ canonical_pipeline_path_name <- function(name_parts, stages) {
       }
     }
 
-    if (inherits(node, "enfold_list") && s < n_stages) {
+    if (isTRUE(node$expect_list) && s < n_stages) {
       idx <- idx + 2L
     } else {
       idx <- idx + 1L

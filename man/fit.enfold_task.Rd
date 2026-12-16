@@ -40,7 +40,7 @@ the new metalearners only, then append to the existing ensembles.
 \strong{Parallelism.} Set \code{future::plan()} before calling \code{fit()}.
 Three nesting levels are available:
 \enumerate{
-\item Outer folds (\code{build_ensembles} / \code{fit_ensemble})
+\item Outer folds
 \item Learners within each outer fold
 \item Inner folds within each learner
 }

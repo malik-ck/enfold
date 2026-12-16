@@ -15,8 +15,7 @@
 #'   identifiable.
 #' @param parameters An \code{enfold_hyperparameters} object from
 #'   \code{\link{specify_hyperparameters}()}, or \code{NULL} (default). When
-#'   provided, returns a bare \code{enfold_grid} ready to wrap with a
-#'   \code{grd_*()} constructor.
+#'   provided, attaches an explicit search specification to the learner.
 #' @return An \code{enfold_learner} whose \code{predict()} method returns a
 #'   numeric matrix of spline basis columns, one block per input column.
 #' @details
@@ -170,8 +169,7 @@ bex_splines <- function(
 #'   is plenty.
 #' @param parameters An \code{enfold_hyperparameters} object from
 #'   \code{\link{specify_hyperparameters}()}, or \code{NULL} (default). When
-#'   provided, returns a bare \code{enfold_grid} ready to wrap with a
-#'   \code{grd_*()} constructor.
+#'   provided, attaches an explicit search specification to the learner.
 #' @return An \code{enfold_learner} whose \code{predict()} method returns a
 #'   numeric matrix containing main effects and all interaction columns.
 #' @seealso \code{\link{bex_splines}}, \code{\link{bex_formula}},
@@ -240,8 +238,7 @@ bex_interactions <- function(name, depth = 2L, parameters = NULL) {
 #'   \code{NULL} uses the ranger default.
 #' @param parameters An \code{enfold_hyperparameters} object from
 #'   \code{\link{specify_hyperparameters}()}, or \code{NULL} (default). When
-#'   provided, returns a bare \code{enfold_grid} ready to wrap with a
-#'   \code{grd_*()} constructor.
+#'   provided, attaches an explicit search specification to the learner.
 #' @return An \code{enfold_learner} whose \code{predict()} method returns an
 #'   \eqn{n \times \text{num.trees}} numeric matrix of individual tree
 #'   predictions.
@@ -330,8 +327,7 @@ bex_ranger <- function(
 #' For example, \code{~ . + I(.^2) - 1} would add squared terms for each predictor without an intercept, while \code{~ . + age^2 + age*sex} would add squared and interaction terms for an \code{age} variable and a \code{sex} variable.
 #' @param parameters An \code{enfold_hyperparameters} object from
 #'   \code{\link{specify_hyperparameters}()}, or \code{NULL} (default). When
-#'   provided, returns a bare \code{enfold_grid} ready to wrap with a
-#'   \code{grd_*()} constructor.
+#'   provided, attaches an explicit search specification to the learner.
 #' @return An \code{enfold_learner} whose \code{predict()} method returns the
 #'   numeric model matrix produced by applying \code{formula} to the new data.
 #' @details

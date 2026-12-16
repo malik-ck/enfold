@@ -36,10 +36,15 @@
 #' @export
 loss_custom <- function(loss, gradient = NULL, ...) {
   stopifnot(is.function(loss))
+  metadata <- list(...)
+  if (length(intersect(names(metadata), c("loss_fun", "grad_fun")))) {
+    stop("Loss metadata cannot be named `loss_fun` or `grad_fun`.", call. = FALSE)
+  }
   out <- list(
     loss_fun = loss,
     grad_fun = gradient
   )
+  out <- c(out, metadata)
   class(out) <- "mtl_loss"
   out
 }

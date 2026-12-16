@@ -9,17 +9,11 @@ create_cv_folds(n, inner_cv = NA, outer_cv = NA, ...)
 \arguments{
 \item{n}{Total number of observations.}
 
-\item{inner_cv}{Integer \eqn{\geq 2}, a function \code{function(n, ...)}
-returning a list of fold index sets (as produced by \code{origami}), or
-\code{NA}/\code{NULL} for no inner folds. Inner folds are used to build
-the ensemble metalearner.}
+\item{inner_cv}{Integer \eqn{\geq 2}, a CV function created via \code{\link{make_cv_function}},
+or \code{NA}/\code{NULL} for no inner folds. Inner folds are used to build the ensemble metalearner.}
 
-\item{outer_cv}{Integer \eqn{\geq 2}, a function, or \code{NA}/\code{NULL}
-for no outer folds. Outer folds are used to cross-validate the fitted
-ensemble.}
-
-\item{...}{Additional named arguments forwarded to custom fold functions
-that declare them (e.g. \code{cluster}, \code{strata}).}
+\item{outer_cv}{Integer \eqn{\geq 2}, a CV function created via \code{\link{make_cv_function}},
+or \code{NA}/\code{NULL} for no outer folds. Outer folds are used to cross-validate the fitted ensemble.}
 }
 \value{
 An \code{enfold_cv} object.

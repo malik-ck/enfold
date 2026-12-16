@@ -13,6 +13,8 @@ lrn_gam(
   smoother = "tp",
   fast = TRUE,
   method = NULL,
+  nthreads = 1,
+  select = FALSE,
   parameters = NULL
 )
 }
@@ -39,6 +41,10 @@ Default \code{"tp"} (thin plate regression splines).}
 \item{method}{Character or \code{NULL}. Smoothing parameter estimation
 method. Ignored when \code{fast = TRUE} (which always uses
 \code{"fREML"}).}
+
+\item{nthreads}{Integer. If \code{fast = TRUE}, number of threads to use for fitting. Default \code{1}.}
+
+\item{select}{If TRUE, smooth terms can be penalized out of the model. Default \code{FALSE}.}
 
 \item{parameters}{An \code{enfold_hyperparameters} object from
 \code{\link{specify_hyperparameters}()}, or \code{NULL} (default). When

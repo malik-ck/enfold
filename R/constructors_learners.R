@@ -10,8 +10,8 @@
 #' \code{enfold_task} objects. Dispatches to the appropriate method based on
 #' the class of \code{object}.
 #'
-#' @param object An \code{enfold_learner}, \code{enfold_pipeline},
-#'   \code{enfold_list}, or \code{enfold_task} object.
+#' @param object An \code{enfold_learner}, \code{enfold_pipeline}, or
+#'   \code{enfold_task} object.
 #' @param ... Additional arguments passed to the specific method. For
 #'   \code{enfold_learner} and related classes, \code{x} (predictors) and
 #'   \code{y} (outcome) are required positional arguments. For
@@ -26,21 +26,12 @@ fit <- function(object, ...) {
 
 #' @export
 fit.enfold_learner <- function(object, x, y, ...) {
+  if (!is.null(object$parameters)) {
+    stop("This parameterized learner must be resolved by add_search() before fitting.", call. = FALSE)
+  }
   copy_structure <- object
   copy_structure$model <- object$fit(x = x, y = y)
   class(copy_structure) <- c("enfold_learner_fitted", "enfold_learner")
-  copy_structure
-}
-
-#' @export
-fit.enfold_list <- function(object, x, y, ...) {
-  copy_structure <- object
-  copy_structure$model <- object$fit(x = x, y = y)
-  class(copy_structure) <- c(
-    "enfold_list_fitted",
-    "enfold_list",
-    "enfold_learner"
-  )
   copy_structure
 }
 
@@ -51,19 +42,15 @@ predict.enfold_learner <- function(object, newdata, ...) {
 
 #' @export
 predict.enfold_learner_fitted <- function(object, newdata, ...) {
-  object$preds(object$model, newdata)
-}
-
-#' @export
-predict.enfold_list_fitted <- function(object, newdata, ...) {
   get_preds <- object$preds(object$model, newdata)
+  if (!isTRUE(object$expect_list)) return(get_preds)
 
   if (!is.list(get_preds)) {
     stop(
       "While trying to predict with learner '",
       object$name,
       "':\n",
-      "Expected predictions to be a list, but got an object of class '",
+      "Expected predictions to be a named list, but got an object of class '",
       class(get_preds)[1L],
       "'.",
       call. = FALSE
@@ -88,7 +75,7 @@ predict.enfold_list_fitted <- function(object, newdata, ...) {
     )
   }
 
-  return(get_preds)
+  get_preds
 }
 
 # Also printing!
@@ -114,28 +101,6 @@ print.enfold_learner_fitted <- function(x, ...) {
   invisible(x)
 }
 
-#' @export
-print.enfold_list <- function(x, ...) {
-  cat(
-    "List learner object with name ",
-    x$name,
-    ".\nNot yet fitted.\n",
-    sep = ""
-  )
-  invisible(x)
-}
-
-#' @export
-print.enfold_list_fitted <- function(x, ...) {
-  cat(
-    "List learner object with name ",
-    x$name,
-    ".\nHas been fitted.\n",
-    sep = ""
-  )
-  invisible(x)
-}
-
 #' Create a learner factory
 #'
 #' Returns a constructor function for \code{enfold_learner} objects. The
@@ -153,12 +118,10 @@ print.enfold_list_fitted <- function(x, ...) {
 #'   arguments of the constructor; named values (e.g. \code{alpha = 1}) become
 #'   optional arguments with defaults. Names \code{name}, \code{fit}, and
 #'   \code{preds} are reserved and will cause an error.
-#' @param expect_list Logical. If \code{TRUE} the returned object gets class
-#'   \code{enfold_list} and \code{predict()} enforces that the output is a
+#' @param expect_list Logical. If \code{TRUE}, \code{predict()} enforces that the output is a
 #'   fully-named list with no duplicate names.
 #' @return A constructor \code{function(name, ...)} that builds an
-#'   \code{enfold_learner} (or \code{enfold_list} when \code{expect_list =
-#'   TRUE}).
+#'   \code{enfold_learner}.
 #' @details
 #' The closure environment of the returned learner contains only the
 #' hyperparameter values, the \code{fit} function, and the \code{preds}
@@ -252,19 +215,21 @@ make_learner_factory <- function(fit, preds, ..., expect_list = FALSE) {
     wrapped_preds <- function(object, data) preds(object = object, data = data)
     environment(wrapped_preds) <- closure_env
 
-    class_assign <- if (expect_list) {
-      c("enfold_list", "enfold_learner")
-    } else {
-      "enfold_learner"
-    }
-
     learner_obj <- structure(
-      list(name = name, fit = wrapped_fit, preds = wrapped_preds),
-      class = class_assign
+      list(
+        name = name,
+        fit = wrapped_fit,
+        preds = wrapped_preds,
+        expect_list = isTRUE(expect_list),
+        parameters = parameters
+      ),
+      class = "enfold_learner"
     )
 
-    # If parameters provided, validate names and return a bare enfold_grid
     if (!is.null(parameters)) {
+      if (!inherits(parameters, "enfold_hyperparameters") || is.null(names(parameters)) || any(!nzchar(names(parameters))) || anyDuplicated(names(parameters))) {
+        stop("parameters must be NULL or an enfold_hyperparameters object with unique non-empty names.", call. = FALSE)
+      }
       bad_params <- setdiff(names(parameters), .(hyperparam_names))
       if (length(bad_params) > 0L) {
         stop(
@@ -273,7 +238,6 @@ make_learner_factory <- function(fit, preds, ..., expect_list = FALSE) {
           call. = FALSE
         )
       }
-      return(make_bare_grid(name, learner_obj, parameters))
     }
 
     learner_obj

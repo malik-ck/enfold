@@ -419,6 +419,51 @@ test_that("predict_learners(type='cv') returns named list with indices attribute
   expect_false(is.null(attr(pl$Mean, "indices")))
 })
 
+test_that("predict_learners(type='cv') uses row-aligned newdata", {
+  task <- initialize_enfold(x, y) |>
+    add_learners(lrn_mean("Mean"), lrn_glm("GLM", family = gaussian())) |>
+    add_metalearners(mtl_selector("Sel")) |>
+    add_cv_folds(inner_cv = 3L, outer_cv = 3L)
+  fitted <- fit(task)
+  new_x <- transform(x, a = a + 10)
+
+  stored <- predict_learners(fitted, type = "cv")
+  replaced <- predict_learners(fitted, newdata = new_x, type = "cv")
+
+  expect_false(isTRUE(all.equal(stored$GLM, replaced$GLM)))
+  expect_equal(attr(replaced$GLM, "indices"), attr(stored$GLM, "indices"))
+  expect_error(
+    predict_learners(fitted, newdata = rbind(x, x[1, ]), type = "cv"),
+    "nrow"
+  )
+  expect_error(
+    predict(fitted, newdata = rbind(x, x[1, ]), type = "cv"),
+    "nrow"
+  )
+})
+
+test_that("predict_learners() mirrors predict() arguments", {
+  task <- initialize_enfold(x, y) |>
+    add_learners(lrn_mean("Mean"), lrn_glm("GLM", family = gaussian())) |>
+    add_metalearners(mtl_selector("Sel")) |>
+    add_cv_folds(inner_cv = 3L, outer_cv = 3L)
+  fitted <- fit(task)
+
+  expect_error(predict_learners(fitted), "type")
+  expect_error(
+    predict_learners(fitted, type = "ensemble"),
+    "ensemble_fold_id"
+  )
+  selected <- predict_learners(
+    fitted,
+    type = "ensemble",
+    ensemble_fold_id = 1L,
+    learner_name = "Mean"
+  )
+  expect_named(selected, "Mean")
+  expect_length(selected$Mean, n)
+})
+
 test_that("predict_learners(type='cv') requires outer CV", {
   task <- initialize_enfold(x, y) |>
     add_learners(lrn_mean("Mean")) |>
@@ -428,13 +473,64 @@ test_that("predict_learners(type='cv') requires outer CV", {
   expect_error(predict_learners(fitted, type = "cv"), "outer CV")
 })
 
-test_that("predict_learners(type='ensemble') requires fold_id for cv_ensemble objects", {
+test_that("predict_learners(type='ensemble') requires ensemble_fold_id for cv objects", {
   task <- initialize_enfold(x, y) |>
     add_learners(lrn_mean("Mean")) |>
     add_metalearners(mtl_selector("Sel")) |>
     add_cv_folds(inner_cv = 3L, outer_cv = 3L)
   fitted <- fit(task)
-  expect_error(predict_learners(fitted, type = "ensemble"), "fold_id")
+  expect_error(predict_learners(fitted, type = "ensemble"), "ensemble_fold_id")
+})
+
+test_that("risk and loss use supplied outcomes with newdata", {
+  task <- initialize_enfold(x, y) |>
+    add_learners(lrn_mean("Mean"), lrn_glm("GLM", family = gaussian())) |>
+    add_metalearners(mtl_selector("Sel")) |>
+    add_cv_folds(inner_cv = 3L, outer_cv = NA)
+  fitted <- fit(task)
+  new_y <- y + 1
+  loss_fun <- loss_gaussian()
+  learner_preds <- predict_learners(fitted, newdata = x, type = "ensemble")
+  ensemble_preds <- predict(fitted, newdata = x, type = "ensemble")
+
+  expect_error(
+    risk(fitted, loss_fun = loss_fun, newdata = x, type = "ensemble"),
+    "y"
+  )
+  expect_equal(
+    risk(
+      fitted,
+      loss_fun = loss_fun,
+      newdata = x,
+      y = new_y,
+      type = "ensemble"
+    )[["Sel"]],
+    mean(loss_fun$loss_fun(new_y, ensemble_preds))
+  )
+  expect_equal(
+    risk_learners(
+      fitted,
+      loss_fun = loss_fun,
+      newdata = x,
+      y = new_y,
+      type = "ensemble"
+    )[["Mean"]],
+    mean(loss_fun$loss_fun(new_y, learner_preds$Mean))
+  )
+  expect_equal(
+    loss(fitted, loss_fun = loss_fun, newdata = x, y = new_y, type = "ensemble")$Sel,
+    loss_fun$loss_fun(new_y, ensemble_preds)
+  )
+  expect_equal(
+    loss_learners(
+      fitted,
+      loss_fun = loss_fun,
+      newdata = x,
+      y = new_y,
+      type = "ensemble"
+    )$Mean,
+    loss_fun$loss_fun(new_y, learner_preds$Mean)
+  )
 })
 
 test_that("risk_learners() returns named numeric vector of mean losses", {

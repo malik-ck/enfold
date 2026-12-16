@@ -122,7 +122,8 @@ mixture <- function(..., weights) {
 
   sample_fun <- function(n) {
     comps <- sample.int(length(dists), n, replace = TRUE, prob = weights)
-    sapply(comps, function(i) dists[[i]]$sample_fun(1L))
+    values <- lapply(comps, function(i) dists[[i]]$sample_fun(1L))
+    if (all(vapply(values, function(x) is.atomic(x) && length(x) == 1L, logical(1L)))) unlist(values) else values
   }
 
   structure(
@@ -154,7 +155,7 @@ print.enfold_mixture <- function(x, ...) {
 #' Specify hyperparameters for a grid search
 #'
 #' Creates an \code{enfold_hyperparameters} object that describes the search
-#' space for grid constructors such as \code{\link{grd_random}}. Each named
+#' space for explicit search specifications. Each named
 #' argument defines one hyperparameter and must be either a
 #' \code{\link{make_discrete}} or a \code{\link{make_range}} object.
 #'
@@ -177,7 +178,7 @@ print.enfold_mixture <- function(x, ...) {
 #' @seealso \code{\link{make_discrete}}, \code{\link{make_range}},
 #'   \code{\link{mixture}}, \code{\link{sample_uniform}},
 #'   \code{\link{sample_log_uniform}}, \code{\link{forbid}},
-#'   \code{\link{draw}}, \code{\link{grd_random}}
+#'   \code{\link{draw}}, \code{\link{search_random}}
 #' @examples
 #' specify_hyperparameters(
 #'   alpha  = make_discrete(0, 0.5, 1),
@@ -197,6 +198,9 @@ specify_hyperparameters <- function(...) {
       "All hyperparameter specifications in `...` must be named.",
       call. = FALSE
     )
+  }
+  if (length(intersect(names(hyperparams), c(".loss", ".failed", ".message", ".best_output")))) {
+    stop("Names beginning with `.loss`, `.failed`, `.message`, or `.best_output` are reserved search-history columns.", call. = FALSE)
   }
   bad <- !sapply(hyperparams, function(x) {
     inherits(x, "enfold_discrete") ||
@@ -334,7 +338,12 @@ draw.enfold_hyperparameters <- function(obj, n = 1L) {
     logical(1L)
   ))
 
-  if (all_discrete) {
+  has_mixture <- any(vapply(obj, inherits, logical(1L), "enfold_mixture"))
+  if (is.null(n) && !all_discrete) {
+    stop("n must be provided for hyperparameters containing continuous ranges.", call. = FALSE)
+  }
+
+  if (all_discrete && !has_mixture) {
     combos <- expand_grid_params(obj)
     valid <- Filter(
       function(combo) !is_forbidden_combo(combo, constraints),
@@ -358,14 +367,13 @@ draw.enfold_hyperparameters <- function(obj, n = 1L) {
     return(combos_to_df(chosen, param_names))
   }
 
-  if (is.null(n) && !all_discrete) {
-    stop(
-      "n must be provided for hyperparameters containing continuous ranges.",
-      call. = FALSE
-    )
+  if (is.null(n)) {
+    combos <- expand_grid_params(obj)
+    valid <- Filter(function(combo) !is_forbidden_combo(combo, constraints), combos)
+    return(combos_to_df(valid, param_names))
   }
 
-  if (!is.numeric(n) || length(n) != 1L || n < 1L) {
+  if (!is.numeric(n) || length(n) != 1L || !is.finite(n) || n < 1L || n != as.integer(n)) {
     stop("`n` must be a single positive integer or NULL.", call. = FALSE)
   }
   n <- as.integer(n)
@@ -543,8 +551,12 @@ expand_grid_params <- function(hyperparams) {
     }
     if (inherits(v, "enfold_discrete")) {
       if (is.list(v$values)) v$values else as.list(v$values)
+    } else if (inherits(v, "enfold_mixture")) {
+      if (!isTRUE(v$discrete_mixture)) stop("expand_grid_params() cannot enumerate mixtures containing continuous ranges.", call. = FALSE)
+      values <- unlist(lapply(v$distributions, function(x) if (is.list(x$values)) x$values else as.list(x$values)), recursive = FALSE)
+      values[!duplicated(vapply(values, function(x) paste(capture.output(dput(x)), collapse = ""), ""))]
     } else {
-      as.list(v)
+      stop("Unsupported hyperparameter specification.", call. = FALSE)
     }
   })
 
