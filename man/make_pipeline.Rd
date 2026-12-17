@@ -37,7 +37,9 @@ appear as \code{"."} (e.g. \code{"screener/./rf"}).
 
 Learners designed for pipeline use should return objects that can serve as
 \code{x} for the next stage. Type compatibility between adjacent nodes is
-the user's responsibility.
+the user's responsibility. A stage can return \code{list(x = predictors)}
+or \code{list(x = predictors, y = outcome)} to replace the training outcome
+as well. Data frames always pass through intact, regardless of column names.
 }
 \examples{
 \dontrun{
@@ -59,5 +61,5 @@ task <- initialize_enfold(x, y) |>
 }
 }
 \seealso{
-\code{\link{remove_paths}}, \code{\link{grd_random}}
+\code{\link{remove_paths}}, \code{\link{search_random}}
 }

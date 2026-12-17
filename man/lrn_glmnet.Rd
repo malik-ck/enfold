@@ -35,18 +35,16 @@ ensures the same lambda grid is used across all cross-validation folds.}
 
 \item{parameters}{An \code{enfold_hyperparameters} object from
 \code{\link{specify_hyperparameters}()}, or \code{NULL} (default). When
-provided, returns a bare \code{enfold_grid} ready to wrap with a
-\code{grd_*()} constructor.}
+provided, attaches an explicit search specification to the learner.}
 }
 \value{
-An \code{enfold_list} learner (a subclass of
-\code{enfold_learner}) whose \code{predict()} method returns a named
+An \code{enfold_learner} whose \code{predict()} method returns a named
 list with one entry per \eqn{\lambda}.
 }
 \description{
 Fits an entire regularization path via \code{glmnet::glmnet} and returns
 predictions for each \eqn{\lambda} value as a named list. Because it
-returns multiple outputs it is an \code{enfold_list} learner — each
+returns multiple outputs it is an \code{enfold_learner} with \code{expect_list = TRUE} — each
 \eqn{\lambda} column is treated as an independent learner by the
 metalearner. Predictors are internally centered and scaled. Requires the
 \pkg{glmnet} package.
@@ -62,6 +60,5 @@ length(preds)  # 50 entries, one per lambda
 }
 }
 \seealso{
-\code{\link{lrn_bigGlm}}, \code{\link{lrn_hal}},
-\code{\link{make_lambda_sequence}}
+\code{\link{lrn_bigGlm}}, \code{\link{make_lambda_sequence}}
 }

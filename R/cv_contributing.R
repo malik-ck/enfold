@@ -1,6 +1,7 @@
 #' @keywords internal
 cv_fit <- function(learner, folds, x, y, future_pkgs = character(0L), cols = NULL, ...) UseMethod("cv_fit")
 
+#' @export
 cv_fit.default <- function(learner, folds, x, y, future_pkgs = character(0L), cols = NULL, ...) {
   lrn_nm <- get_lrn_display_name(learner)
   chunks <- fit_predict_folds(learner, folds, x, y, lrn_nm, future_pkgs, cols)
@@ -24,6 +25,7 @@ canonical_contributions <- function(candidate, raw) {
   raw
 }
 
+#' @export
 cv_fit.enfold_pipeline <- function(learner, folds, x, y, future_pkgs = character(0L), cols = NULL, ...) {
   lrn_nm <- paste(active_path_names(learner), collapse = "|")
   chunks <- fit_predict_folds(learner, folds, x, y, lrn_nm, future_pkgs, cols)

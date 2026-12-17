@@ -28,9 +28,8 @@ fitting, or \code{NULL} (default) to use all columns.}
 
 \item{nrounds}{Positive integer. Total number of boosting rounds.}
 
-\item{n_snapshots}{Positive integer. Number of evenly-spaced rounds at
-which a prediction column is generated.  Default is \code{NULL}, which means no snapshotting.
-n_snapshots == 1 is treated the same as no snapshotting.}
+\item{n_snapshots}{Integer greater than one for evenly spaced snapshots,
+or \code{NULL} (default) for a single prediction vector.}
 
 \item{max_depth}{Positive integer. Maximum tree depth.}
 
@@ -52,12 +51,11 @@ n_snapshots == 1 is treated the same as no snapshotting.}
 
 \item{parameters}{An \code{enfold_hyperparameters} object from
 \code{\link{specify_hyperparameters}()}, or \code{NULL} (default). When
-provided, returns a bare \code{enfold_grid} ready to wrap with a
-\code{grd_*()} constructor.}
+provided, attaches an explicit search specification to the learner.}
 }
 \value{
-An \code{enfold_list} whose \code{predict()} method returns a named
-list with one numeric vector per snapshot round.
+An \code{enfold_learner} that predicts a vector by default or a
+named list of vectors when snapshotting is enabled.
 }
 \description{
 Trains a gradient boosted tree model via \code{xgboost::xgb.train} and

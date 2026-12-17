@@ -430,6 +430,8 @@ loss.enfold_task_fitted <- function(
 #' in a fitted \code{enfold_task}. Pipeline paths, grid survivors, and list
 #' learner entries are each returned as their own named entry, exactly as they
 #' are presented to metalearners during training.
+#' Cross-validated learner predictions, risks and losses omit contributions
+#' missing from any outer fold and warn with their names.
 #'
 #' @param object An \code{enfold_task_fitted} object.
 #' @param newdata Optional predictor data. When \code{NULL}, predictions use
@@ -850,7 +852,7 @@ resolve_evaluation_y <- function(object, y, newdata) {
 }
 
 # Build a named preds_list from a single fold's list of fitted learners
-make_preds_list <- function(fit_objects_fold, newdata) {
+make_preds_list <- function(fit_objects_fold, newdata, require_all = TRUE) {
   preds_list <- list()
   for (j in seq_along(fit_objects_fold)) {
     fitted_lrn <- fit_objects_fold[[j]]
@@ -890,43 +892,32 @@ make_preds_list <- function(fit_objects_fold, newdata) {
   expected <- attr(fit_objects_fold, "contribution_names")
   if (!is.null(expected)) {
     missing <- setdiff(expected, names(preds_list))
-    if (length(missing)) stop("Final fitted learners did not reproduce the inner-CV contribution library: ", paste(missing, collapse = ", "), call. = FALSE)
-    preds_list <- preds_list[expected]
+    if (require_all && length(missing)) stop("Final fitted learners did not reproduce the inner-CV contribution library: ", paste(missing, collapse = ", "), call. = FALSE)
+    preds_list <- preds_list[intersect(expected, names(preds_list))]
   }
   preds_list
 }
 
 # Compute out-of-fold learner predictions over outer performance folds
 cv_learner_preds <- function(object, prediction_data) {
-  perf_folds <- object$cv$performance_sets
-  n_folds <- length(perf_folds)
-
-  # Collect per-fold chunks: list indexed by learner name, each element a list
-  # of (idx, preds) chunks across folds
-  chunks_by_learner <- list()
-
-  for (i in seq_len(n_folds)) {
-    val <- validation_set(perf_folds[[i]])
-    chunk <- make_preds_list(
+  indices <- lapply(object$cv$performance_sets, validation_set)
+  chunks <- lapply(seq_along(indices), function(i) {
+    make_preds_list(
       object$fit_objects[[i]],
-      subset_x(prediction_data$x, val, prediction_data$cols)
+      subset_x(prediction_data$x, indices[[i]], prediction_data$cols),
+      require_all = FALSE
     )
-    for (nm in names(chunk)) {
-      if (is.null(chunks_by_learner[[nm]])) {
-        chunks_by_learner[[nm]] <- list()
-      }
-      chunks_by_learner[[nm]] <- c(
-        chunks_by_learner[[nm]],
-        list(list(idx = val, preds = chunk[[nm]]))
-      )
-    }
-  }
+  })
+  by_fold <- lapply(chunks, names)
+  keep <- Reduce(intersect, by_fold)
+  dropped <- setdiff(unlist(by_fold, use.names = FALSE), keep)
+  if (length(dropped)) warning("Omitting learners missing from some outer folds: ", paste(dropped, collapse = ", "), call. = FALSE)
+  if (!length(keep)) stop("No learner predicted successfully in every outer fold.", call. = FALSE)
 
-  # Combine chunks for each learner, sort by index
-  lapply(chunks_by_learner, function(fold_chunks) {
-    all_idx <- unlist(lapply(fold_chunks, `[[`, "idx"))
-    combined <- combine_preds(lapply(fold_chunks, `[[`, "preds"))
-    sort_ord <- order(all_idx)
+  all_idx <- unlist(indices, use.names = FALSE)
+  sort_ord <- order(all_idx)
+  stats::setNames(lapply(keep, function(nm) {
+    combined <- combine_preds(lapply(chunks, `[[`, nm))
 
     sorted <- if (is.data.frame(combined) || is.matrix(combined)) {
       combined[sort_ord, , drop = FALSE]
@@ -935,7 +926,7 @@ cv_learner_preds <- function(object, prediction_data) {
     }
 
     structure(sorted, indices = all_idx[sort_ord])
-  })
+  }), keep)
 }
 
 # Validate that loss_fun is a proper mtl_loss object

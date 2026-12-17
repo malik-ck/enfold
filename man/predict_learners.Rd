@@ -43,6 +43,8 @@ Returns predictions from the fitted base learners (not metalearners) stored
 in a fitted \code{enfold_task}. Pipeline paths, grid survivors, and list
 learner entries are each returned as their own named entry, exactly as they
 are presented to metalearners during training.
+Cross-validated learner predictions, risks and losses omit contributions
+missing from any outer fold and warn with their names.
 }
 \examples{
 \dontrun{

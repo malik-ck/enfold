@@ -14,7 +14,8 @@ lrn_ranger(
   min.bucket = NULL,
   max.depth = NULL,
   splitrule = NULL,
-  parameters = NULL
+  parameters = NULL,
+  event = NULL
 )
 }
 \arguments{
@@ -29,7 +30,7 @@ columns of \code{x} are used.}
 split; \code{NULL} uses the ranger default.}
 
 \item{probability}{Logical. If \code{TRUE}, fits a probability forest
-(suitable for binary outcomes). Default \code{FALSE}.}
+and returns one probability per row for \code{event}. Default \code{FALSE}.}
 
 \item{min.node.size}{Integer or \code{NULL}. Minimum node size.}
 
@@ -43,8 +44,10 @@ node observations).}
 
 \item{parameters}{An \code{enfold_hyperparameters} object from
 \code{\link{specify_hyperparameters}()}, or \code{NULL} (default). When
-provided, returns a bare \code{enfold_grid} ready to wrap with a
-\code{grd_*()} constructor.}
+provided, attaches an explicit search specification to the learner.}
+
+\item{event}{Class value or factor level whose probability to predict.
+Required when \code{probability = TRUE}, e.g. \code{event = 1} for 0/1 outcomes.}
 }
 \value{
 An \code{enfold_learner} object.
@@ -61,5 +64,5 @@ head(predict(fitted, newdata = mtcars[, -1]))
 }
 }
 \seealso{
-\code{\link{lrn_gam}}, \code{\link{grd_random}}
+\code{\link{lrn_gam}}, \code{\link{search_random}}
 }

@@ -279,6 +279,8 @@ validation_set.enfold_fold <- function(fold, ...) {
 #' @details
 #' Useful in survival analysis settings where some observations are censored
 #' before the first event and should be excluded from the validation set.
+#' Excluding rows on an \code{enfold_cv} also omits them from the final
+#' training set when there is no outer CV.
 #' If applied to an object that already has excluded indices, the previous
 #' exclusions are replaced.
 #' @examples
@@ -386,18 +388,10 @@ new_cv <- function(performance_sets = NULL, build_sets = NULL) {
 
 #' @export
 exclude.enfold_cv <- function(x, indices, ...) {
-  new_cv(
-    performance_sets = if (!is.null(x$performance_sets)) {
-      exclude(x$performance_sets, indices)
-    } else {
-      NULL
-    },
-    build_sets = if (!is.null(x$build_sets)) {
-      lapply(x$build_sets, exclude, indices = indices)
-    } else {
-      NULL
-    }
-  )
+  attr(x, "excluded") <- as.integer(unique(indices))
+  if (!is.null(x$performance_sets)) x$performance_sets <- exclude(x$performance_sets, indices)
+  if (!is.null(x$build_sets)) x$build_sets <- lapply(x$build_sets, exclude, indices = indices)
+  x
 }
 
 #' @export

@@ -4,10 +4,10 @@ future::plan("sequential")
 bugfix_learner <- function(name, parameters = NULL, expect_list = FALSE) {
   make_learner_factory(
     fit = function(x, y) mean(y) + shift,
-    preds = function(object, data) {
+    preds = if (expect_list) function(object, data) {
       value <- rep(object, nrow(data))
-      if (expect_list) list(first = value, second = value + 1) else value
-    },
+      list(first = value, second = value + 1)
+    } else function(object, data) rep(object, nrow(data)),
     shift = 0,
     expect_list = expect_list
   )(name = name, parameters = parameters)
@@ -35,7 +35,7 @@ test_that("composite search spaces have the public draw interface", {
 test_that("search target names must exactly match active parameterized nodes", {
   fixed <- bugfix_learner("fixed")
   tuned <- bugfix_learner("tuned", specify_hyperparameters(shift = make_discrete(0, 1)))
-  task <- initialize_enfold(matrix(1:12, ncol = 2), rep(0, 6)) |> add_learners(make_pipeline(list(fixed), list(tuned)))
+  task <- initialize_enfold(matrix(1:12, ncol = 2), rep(0, 6)) |> add_learners(make_pipeline(fixed, tuned))
   search <- search_random("fixed", 1L, 0, 1L, loss_gaussian())
   expect_error(add_search(task, search), "exactly one")
   expect_error(resolve_search_target(task$learners, c("tuned", "tuned")), "unique")
@@ -55,8 +55,8 @@ test_that("learner, metalearner, and search controls validate early", {
   tuned <- bugfix_learner("tuned", specify_hyperparameters(shift = make_discrete(1)))
   listed <- bugfix_learner("listed", expect_list = TRUE)
   task <- initialize_enfold(matrix(1:12, ncol = 2), rep(0, 6)) |> add_learners(bugfix_learner("base"))
-  expect_error(add_metalearners(task, tuned), "parameters")
-  expect_error(add_metalearners(task, listed), "list")
+  expect_error(add_metalearners(task, tuned), "parameterized")
+  expect_error(add_metalearners(task, listed), "List-valued")
   expect_error(search_random("tuned", 0, 0, 1, loss_gaussian()), "Invalid search controls")
   expect_error(search_random("tuned", 1, NA_real_, 1, loss_gaussian()), "Invalid search controls")
   expect_error(search_random("tuned", 1, 0, 1, loss_gaussian(), n_proposals = 0), "n_proposals")

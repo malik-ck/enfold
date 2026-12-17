@@ -97,7 +97,9 @@ build_paths_df <- function(stages, paths) {
 #'
 #' Learners designed for pipeline use should return objects that can serve as
 #' \code{x} for the next stage. Type compatibility between adjacent nodes is
-#' the user's responsibility.
+#' the user's responsibility. A stage can return \code{list(x = predictors)}
+#' or \code{list(x = predictors, y = outcome)} to replace the training outcome
+#' as well. Data frames always pass through intact, regardless of column names.
 #' @return An object of class \code{enfold_pipeline}.
 #' @seealso \code{\link{remove_paths}}, \code{\link{search_random}}
 #' @examples
@@ -333,11 +335,7 @@ predict.enfold_pipeline_fitted <- function(object, newdata, ...) {
         if (!is.null(step$object)) {
           raw <- stats::predict(step$object, newdata = current_x)
           raw <- if (is.null(step$output)) raw else raw[[step$output]]
-          current_x <- if (is.list(raw) && !is.null(raw$x)) {
-            raw$x
-          } else {
-            raw
-          }
+          current_x <- extract_xy(raw, NULL)$x
         }
       }
       current_x
@@ -506,8 +504,9 @@ remove_paths <- function(object, ...) {
 # Normalise a stage predict() output into list(x, y).
 # If the stage returns list(x, y), use it; otherwise wrap plain x.
 extract_xy <- function(raw, current_y) {
-  if (is.list(raw) && !is.null(raw$x)) {
-    list(x = raw$x, y = if (!is.null(raw$y)) raw$y else current_y)
+  if (is.list(raw) && !is.data.frame(raw) && !anyDuplicated(names(raw)) &&
+      "x" %in% names(raw) && all(names(raw) %in% c("x", "y"))) {
+    list(x = raw[["x"]], y = raw[["y"]] %||% current_y)
   } else {
     list(x = raw, y = current_y)
   }

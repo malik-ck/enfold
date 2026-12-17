@@ -19,7 +19,7 @@ make_search_factory <- function(propose, ...) {
         !is.numeric(max_iterations) || length(max_iterations) != 1L || !is.finite(max_iterations) || max_iterations < 1L || max_iterations != as.integer(max_iterations)) {
       stop("Invalid search controls: `n_keep`, `patience`, and `max_iterations` must be positive integers, `tol` non-negative, and `loss` an mtl_loss.", call. = FALSE)
     }
-    config <- mget(.(names(dots)), envir = environment())
+    config <- mget(.(as.character(names(dots))), envir = environment())
     env <- list2env(config, parent = .(ns))
     fn <- propose
     environment(fn) <- env

@@ -4,10 +4,10 @@ future::plan("sequential")
 search_test_learner <- function(name, parameters = NULL, expect_list = FALSE) {
   make_learner_factory(
     fit = function(x, y) mean(y) + shift,
-    preds = function(object, data) {
+    preds = if (expect_list) function(object, data) {
       out <- rep(object, nrow(data))
-      if (expect_list) list(low = out, high = out + 1) else out
-    },
+      list(low = out, high = out + 1)
+    } else function(object, data) rep(object, nrow(data)),
     shift = 0,
     expect_list = expect_list
   )(name = name, parameters = parameters)

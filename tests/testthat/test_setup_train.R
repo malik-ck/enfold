@@ -200,7 +200,7 @@ test_that("fit works when a pipeline learner is included", {
 
 test_that("fit stops when no CV folds have been added", {
   task <- initialize_enfold(x, y) |> add_learners(my_mean)
-  expect_error(fit(task), "add_cv_folds")
+  expect_error(fit(task), "CV folds")
 })
 
 test_that("fit stops when no learners have been added", {
@@ -301,14 +301,14 @@ test_that("adding a metalearner and refitting appends it to ensembles", {
   expect_true("SL" %in% fitted2$fitted_metalearner_names)
 })
 
-test_that("fit returns unchanged object and messages when nothing new was added", {
+test_that("fit returns unchanged object when nothing new was added", {
   task <- initialize_enfold(x, y) |>
     add_learners(my_mean) |>
     add_metalearners(mtl_selector("Sel")) |>
     add_cv_folds(inner_cv = 3L, outer_cv = NA)
   fitted <- fit(task)
 
-  expect_message(fit(fitted), "No new")
+  expect_identical(fit(fitted), fitted)
 })
 
 test_that("adding a learner and refitting triggers full re-fit", {

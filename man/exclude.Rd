@@ -26,6 +26,8 @@ and validation sets on access. The original object is not modified.
 \details{
 Useful in survival analysis settings where some observations are censored
 before the first event and should be excluded from the validation set.
+Excluding rows on an \code{enfold_cv} also omits them from the final
+training set when there is no outer CV.
 If applied to an object that already has excluded indices, the previous
 exclusions are replaced.
 }

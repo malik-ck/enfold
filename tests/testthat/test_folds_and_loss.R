@@ -46,6 +46,18 @@ test_that("new_fold errors if neither training_set nor n is provided", {
 ## 2.  exclude()
 ## ============================================================================
 
+test_that("CV exclusions carry through to final fitting without outer folds", {
+  cv <- create_cv_folds(60, inner_cv = 3L) |> exclude(2L) |> exclude(1L)
+  expect_identical(attr(cv, "excluded"), 1L)
+  expect_false(1L %in% unlist(lapply(cv$build_sets[[1]], training_set)))
+  fitted <- initialize_enfold(data.frame(id = 1:60), c(6000, rep(0, 59))) |>
+    add_learners(lrn_mean("m")) |>
+    add_metalearners(mtl_selector("s")) |>
+    add_cv_folds(cv = cv) |>
+    fit()
+  expect_equal(predict_learners(fitted, type = "ensemble")$m, rep(0, 60))
+})
+
 test_that("exclude returns a new fold, does not mutate in place", {
   fold <- new_fold(validation_set = 1:20, n = 80L)
   fold2 <- exclude(fold, 5:10)

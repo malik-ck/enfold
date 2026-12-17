@@ -173,7 +173,9 @@ fit_added_metalearners <- function(object, new_names) {
 }
 
 build_ensembles <- function(cv, learners, metalearners, x, y, searches = list(), future_pkgs = character(0L), cols = NULL) {
-  performance <- cv$performance_sets %||% new_fold_list(list(new_fold(seq_len(nrow(x)), training_set = seq_len(nrow(x)), n = nrow(x))))
+  performance <- cv$performance_sets %||% new_fold_list(list(
+    new_fold(seq_len(nrow(x)), training_set = seq_len(nrow(x)), n = nrow(x), excluded = attr(cv, "excluded"))
+  ))
   inner <- cv$build_sets %||% rep(list(NULL), length(performance))
   future.apply::future_lapply(seq_along(performance), function(i) {
     fit_task_fold(learners, searches, metalearners, inner[[i]], performance[[i]], x, y, future_pkgs, cols)

@@ -542,209 +542,6 @@ lrn_mboost <- function(
 }
 
 
-#' Highly adaptive LASSO (HAL) learner
-#'
-#' Fits a Highly Adaptive Lasso via \code{hal9001::fit_hal}. Predictors are
-#' internally normalized and can optionally be expanded by a user-supplied
-#' formula. Requires the \pkg{hal9001} package.
-#'
-#' @param name Character. Name for this learner instance.
-#' @param family A family object or \code{"auto"}.
-#' @param offset Character or \code{NULL}. Column name in \code{x} to use
-#'   as an offset.
-#' @param frm Formula or \code{NULL}. Passed to \code{model.matrix()} for
-#'   custom basis expansion before fitting.
-#' @param max_degree Integer. Maximum interaction degree for the HAL basis.
-#'   Default \code{2}.
-#' @param smoothness_orders Integer. Smoothness order for the HAL basis.
-#'   Default \code{1}.
-#' @param num_knots Integer. Number of knots per basis function. Default
-#'   \code{50}.
-#' @param parameters An \code{enfold_hyperparameters} object from
-#'   \code{\link{specify_hyperparameters}()}, or \code{NULL} (default). When
-#'   provided, attaches an explicit search specification to the learner.
-#' @return An \code{enfold_learner} object. Fitting it
-#' creates 100 learners, one for each value of \eqn{\lambda} in the regularization path.
-#' @seealso \code{\link{lrn_glmnet}}, \code{\link{lrn_glm}}
-#' @examples
-#' \dontrun{
-#' lrn <- lrn_hal("hal", family = gaussian(), max_degree = 1)
-#' fitted <- fit(lrn, x = as.matrix(mtcars[, -1]), y = mtcars$mpg)
-#' head(predict(fitted, newdata = as.matrix(mtcars[, -1])))
-#' }
-#' @export
-lrn_hal <- function(
-  name,
-  family,
-  offset = NULL,
-  frm = NULL,
-  max_degree = 2,
-  smoothness_orders = 1,
-  num_knots = 50,
-  parameters = NULL
-) {
-  .msg_pkg("hal9001")
-
-  if (missing(family)) {
-    stop(
-      "Argument 'family' is missing. You need to specify a family object ",
-      "(e.g., gaussian()), or use family = 'auto' to let the learner guess.",
-      call. = FALSE
-    )
-  }
-
-  # Some checks ensuring there are integers where necessary
-  integer_checker(max_degree, "the interaction degree.")
-  integer_checker(smoothness_orders, "the smoothness.")
-
-  make_learner_factory(
-    fit = function(x, y) {
-      .check_pkg("hal9001")
-      if (identical(family, "auto")) {
-        family <- family_guesser(y)
-      }
-      # If there is an offset, retrieve as variable and remove from data
-      if (!is.null(offset)) {
-        get_offset <- x[, offset]
-        if (!is.numeric(get_offset)) {
-          stop(
-            "Called from lrn_hal: please ensure that the offset you provide is numeric."
-          )
-        }
-        x <- x[, -which(colnames(x) == offset)]
-      } else {
-        get_offset <- NULL
-      }
-      # Make a safe matrix if necessary and no formula provided
-      if (is.data.frame(x) & is.null(frm)) {
-        instr_list <- create_instruction_list(x)
-        x <- make_safe_matrix(x, instr_list)
-      } else if (is.data.frame(x) & !is.null(frm)) {
-        # If frm provided, use in model.matrix call
-        instr_list <- list(coerce_df = FALSE, frm = frm)
-        x <- stats::model.matrix(frm, data = x)[, -1, drop = FALSE]
-      } else if (is.matrix(x) & is.null(frm)) {
-        # Simplest case: take x as is
-        instr_list <- "skip"
-      } else if (is.matrix(x) & !is.null(frm)) {
-        # If formula provided for matrix, coerce to df and warn
-        instr_list <- list(coerce_df = TRUE, frm = frm)
-        x <- stats::model.matrix(frm, data = data.frame(x))[, -1, drop = FALSE]
-        warning(
-          "Formula provided for matrix in hal.\nCoerced to data frame for call to model.matrix(); can be (silently) very unsafe!"
-        )
-      } else {
-        stop("Unexpected data input in hal! Should not happen.")
-      }
-      # Normalize...
-      flex_list <- list()
-      get_sds <- apply(x, 2, sd)
-      flex_list[["rescale"]] <- list(
-        means = apply(x, 2, mean),
-        sds = ifelse(get_sds == 0, 1, get_sds)
-      )
-      x <- sweep(x, 2, flex_list[["rescale"]][["means"]], "-")
-      x <- sweep(x, 2, flex_list[["rescale"]][["sds"]], "/")
-
-      # Can now fit!
-      old_controls <- glmnet::glmnet.control()
-      glmnet::glmnet.control(fdev = 0)
-      get_model <- hal9001::fit_hal(
-        x,
-        y,
-        family = family,
-        offset = get_offset,
-        max_degree = max_degree,
-        smoothness_orders = smoothness_orders,
-        num_knots = num_knots,
-        fit_control = list(cv_select = FALSE)
-      )
-
-      do.call(glmnet::glmnet.control, old_controls)
-
-      return(list(
-        model = get_model,
-        instructions = instr_list,
-        flexibility = flex_list
-      ))
-    },
-    preds = function(object, data) {
-      .check_pkg("hal9001")
-      # If there is an offset, retrieve as variable and remove from data
-      if (!is.null(offset)) {
-        get_offset <- data[, offset]
-        if (!is.numeric(get_offset)) {
-          stop(
-            "Called from lrn_hal: please ensure that the offset you provide is numeric."
-          )
-        }
-        data <- data[, -which(colnames(data) == offset)]
-      } else {
-        get_offset <- NULL
-      }
-      # Apply instruction list if necessary
-      if (!(identical(object[["instructions"]], "skip"))) {
-        # Only need logic if data not already right
-        # If matrix, need to coerce to df again for model matrix call
-        if (is.matrix(data)) {
-          data <- stats::model.matrix(
-            object[["instructions"]][["frm"]],
-            data = data.frame(data)
-          )[, -1, drop = FALSE]
-        } else if (!is.null(object[["instructions"]][["frm"]])) {
-          data <- stats::model.matrix(
-            object[["instructions"]][["frm"]],
-            data = data
-          )[,
-            -1,
-            drop = FALSE
-          ]
-        } else {
-          # Should be the last option here: df without formula
-          data <- make_safe_matrix(data, object[["instructions"]])
-        }
-      }
-      # Now rescale
-      get_means <- object[["flexibility"]][["rescale"]][["means"]]
-      get_sds <- object[["flexibility"]][["rescale"]][["sds"]]
-      data <- sweep(data, 2, get_means, "-")
-      data <- sweep(data, 2, get_sds, "/")
-
-      # Can now output
-
-      preds_mat <- matrix(
-        stats::predict(
-          object[["model"]],
-          new_data = data,
-          type = "response",
-          newoffset = get_offset
-        ),
-        ncol = 100
-      )
-
-      preds_list <- asplit(preds_mat, 2)
-      names(preds_list) <- as.character(seq_len(ncol(preds_mat)))
-      return(preds_list)
-    },
-    family,
-    offset = NULL,
-    frm = NULL,
-    max_degree = 2,
-    smoothness_orders = 1,
-    num_knots = 50
-  )(
-    name = name,
-    family = family,
-    offset = offset,
-    frm = frm,
-    max_degree = max_degree,
-    smoothness_orders = smoothness_orders,
-    num_knots = num_knots,
-    parameters = parameters
-  )
-}
-
-
 #' Elastic net / LASSO regularization path learner
 #'
 #' Fits an entire regularization path via \code{glmnet::glmnet} and returns
@@ -769,11 +566,9 @@ lrn_hal <- function(
 #' @param parameters An \code{enfold_hyperparameters} object from
 #'   \code{\link{specify_hyperparameters}()}, or \code{NULL} (default). When
 #'   provided, attaches an explicit search specification to the learner.
-#' @return An \code{enfold_learner} with \code{expect_list = TRUE}.
-#'   \code{enfold_learner}) whose \code{predict()} method returns a named
+#' @return An \code{enfold_learner} whose \code{predict()} method returns a named
 #'   list with one entry per \eqn{\lambda}.
-#' @seealso \code{\link{lrn_bigGlm}}, \code{\link{lrn_hal}},
-#'   \code{\link{make_lambda_sequence}}
+#' @seealso \code{\link{lrn_bigGlm}}, \code{\link{make_lambda_sequence}}
 #' @examples
 #' \dontrun{
 #' x <- as.matrix(mtcars[, -1]); y <- mtcars$mpg
@@ -867,10 +662,15 @@ lrn_glmnet <- function(
       )
       do.call(glmnet::glmnet.control, old_controls)
 
-      # Strip call, expensive to store
+      # Gaussian fits can round lambdas differently after rescaling each fold.
+      path <- sort(lambda %||% get_model$lambda, decreasing = TRUE)
+      if (!isTRUE(all.equal(path, get_model$lambda, check.attributes = FALSE))) {
+        stop("The fitted glmnet path differs from the requested lambda sequence.", call. = FALSE)
+      }
       get_model[["call"]] <- NULL
       return(list(
         model = get_model,
+        path_names = as.character(path),
         instructions = instr_list,
         rescale = rescale_list
       ))
@@ -913,7 +713,7 @@ lrn_glmnet <- function(
         type = "response"
       )
       preds_list <- asplit(pred_mat, 2)
-      names(preds_list) <- as.character(object[["model"]]$lambda)
+      names(preds_list) <- object$path_names
       return(preds_list)
     },
     family,
@@ -1267,7 +1067,9 @@ lrn_bigGlm <- function(
 #' @param mtry Integer or \code{NULL}. Number of variables to try at each
 #'   split; \code{NULL} uses the ranger default.
 #' @param probability Logical. If \code{TRUE}, fits a probability forest
-#'   (suitable for binary outcomes). Default \code{FALSE}.
+#'   and returns one probability per row for \code{event}. Default \code{FALSE}.
+#' @param event Class value or factor level whose probability to predict.
+#'   Required when \code{probability = TRUE}, e.g. \code{event = 1} for 0/1 outcomes.
 #' @param min.node.size Integer or \code{NULL}. Minimum node size.
 #' @param min.bucket Integer or \code{NULL}. Minimum bucket size (terminal
 #'   node observations).
@@ -1296,11 +1098,17 @@ lrn_ranger <- function(
   min.bucket = NULL,
   max.depth = NULL,
   splitrule = NULL,
-  parameters = NULL
+  parameters = NULL,
+  event = NULL
 ) {
+  if (probability) validate_ranger_event(event)
   return(
     make_learner_factory(
       fit = function(x, y) {
+        if (probability) {
+          validate_ranger_event(event)
+          if (!event %in% y) stop("The requested event is absent from the training outcomes.", call. = FALSE)
+        }
         # First, if select_vars is provided, subset x
         if (!is.null(select_vars)) {
           x <- x[, select_vars]
@@ -1342,19 +1150,18 @@ lrn_ranger <- function(
         # Then need to coerce to data frame either way
         data <- data.frame(data)
 
-        # Then output
-        return(as.vector(
-          stats::predict(
-            object[["model"]],
-            data = data,
-            type = "response"
-          )$predictions
-        ))
+        preds <- stats::predict(object$model, data = data, type = "response")$predictions
+        if (!probability) return(as.vector(preds))
+        classes <- colnames(preds) %||% object$model$forest$class.values
+        column <- match(event, classes)
+        if (is.na(column)) stop("The fitted forest has no probability for the requested event.", call. = FALSE)
+        preds[, column]
       },
       select_vars = NULL,
       num.trees = 500,
       mtry = NULL,
       probability = FALSE,
+      event = NULL,
       min.node.size = NULL,
       min.bucket = NULL,
       max.depth = NULL,
@@ -1365,6 +1172,7 @@ lrn_ranger <- function(
       num.trees = num.trees,
       mtry = mtry,
       probability = probability,
+      event = event,
       min.node.size = min.node.size,
       min.bucket = min.bucket,
       max.depth = max.depth,
@@ -1386,9 +1194,8 @@ lrn_ranger <- function(
 #' @param select_vars Column indices or names to subset \code{x} before
 #'   fitting, or \code{NULL} (default) to use all columns.
 #' @param nrounds Positive integer. Total number of boosting rounds.
-#' @param n_snapshots Positive integer. Number of evenly-spaced rounds at
-#' which a prediction column is generated.  Default is \code{NULL}, which means no snapshotting.
-#' n_snapshots == 1 is treated the same as no snapshotting.
+#' @param n_snapshots Integer greater than one for evenly spaced snapshots,
+#'   or \code{NULL} (default) for a single prediction vector.
 #' @param max_depth Positive integer. Maximum tree depth.
 #' @param eta Numeric. Learning rate (step-size shrinkage).
 #' @param objective Character. XGBoost objective string, e.g.
@@ -1402,8 +1209,8 @@ lrn_ranger <- function(
 #' @param parameters An \code{enfold_hyperparameters} object from
 #'   \code{\link{specify_hyperparameters}()}, or \code{NULL} (default). When
 #'   provided, attaches an explicit search specification to the learner.
-#' @return An \code{enfold_learner} whose \code{predict()} method returns a named
-#'   list with one numeric vector per snapshot round.
+#' @return An \code{enfold_learner} that predicts a vector by default or a
+#'   named list of vectors when snapshotting is enabled.
 #' @seealso \code{\link{lrn_ranger}}, \code{\link{lrn_glmnet}}
 #' @examples
 #' \dontrun{
@@ -1429,18 +1236,14 @@ lrn_xgboost <- function(
   parameters = NULL
 ) {
   integer_checker(nrounds, "nrounds")
-  integer_checker(n_snapshots, "n_snapshots")
+  validate_snapshots(n_snapshots)
 
   returns_list <- !is.null(n_snapshots) ||
     (!is.null(parameters) && "n_snapshots" %in% names(parameters))
 
-  # expect_list is TRUE only if n_snapshots > 1
-  if (!is.null(n_snapshots)) {
-    if (n_snapshots == 1) n_snapshots <- NULL
-  }
-
   make_learner_factory(
     fit = function(x, y) {
+      validate_snapshots(n_snapshots)
       if (!is.null(dim(y))) {
         y <- y[, 1L]
       }
@@ -1531,7 +1334,7 @@ lrn_xgboost <- function(
     },
     select_vars = NULL,
     nrounds = 200L,
-    n_snapshots = 5L,
+    n_snapshots = NULL,
     max_depth = 3L,
     eta = 0.1,
     objective = "reg:squarederror",
@@ -1768,4 +1571,16 @@ family_guesser <- function(y) {
 
   # Anything else
   return(stats::gaussian())
+}
+
+validate_ranger_event <- function(event) {
+  if (length(event) != 1L || !is.atomic(event) || is.na(event)) {
+    stop("Provide a single non-missing `event` when `probability = TRUE`.", call. = FALSE)
+  }
+}
+
+validate_snapshots <- function(n) {
+  if (!is.null(n) && (!is.numeric(n) || length(n) != 1L || !is.finite(n) || n <= 1 || n != floor(n))) {
+    stop("`n_snapshots` must be an integer greater than one. Use NULL for a single prediction vector.", call. = FALSE)
+  }
 }

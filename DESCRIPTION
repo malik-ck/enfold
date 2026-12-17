@@ -25,7 +25,6 @@ Suggests:
     arrow,
     bigstatsr,
     earth,
-    hal9001,
     future,
     glmnet,
     mboost,
